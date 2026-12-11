@@ -1,0 +1,10 @@
+package com.archimede.drivecan
+import org.junit.Assert.*
+import org.junit.Test
+class ObdProtocolTest {
+ @Test fun rpmAndSpeed() { assertEquals(1726.0, ObdProtocol.decode(0x0C, listOf(0x1A,0xF8))!!,0.001); assertEquals(88.0,ObdProtocol.decode(0x0D,listOf(88))!!,0.001) }
+ @Test fun temperatureAndVoltage() { assertEquals(90.0,ObdProtocol.decode(0x05,listOf(130))!!,0.001); assertEquals(13.8,ObdProtocol.decode(0x42,listOf(0x35,0xE8))!!,0.001) }
+ @Test fun invalidDataUnavailable() { assertNull(ObdProtocol.decode(0x0C,listOf(0x10))); assertNull(ObdProtocol.decode(0x0D,listOf(300))); assertNull(ObdProtocol.decode(0x99,listOf(1))) }
+ @Test fun capabilityBitset() { val m=mapOf(0 to 0x00180000); assertTrue(ObdProtocol.hasSupport(0x0C,m)); assertTrue(ObdProtocol.hasSupport(0x0D,m)); assertFalse(ObdProtocol.hasSupport(0x05,m)) }
+ @Test fun parseDoesNotAcceptGarbage() { assertNull(ObdProtocol.parseHex("NO DATA")); assertEquals(listOf(0x41,0x0C,0x1A,0xF8),ObdProtocol.parseHex("41 0C 1A F8")) }
+}
