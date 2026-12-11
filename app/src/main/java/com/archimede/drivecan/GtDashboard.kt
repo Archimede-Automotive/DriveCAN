@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,26 +150,41 @@ private fun measure(m:Measurement?,decimals:Int=0):String = m?.value?.takeIf{it.
             drawCircle(GtAmber,2.dp.toPx(),Offset(size.width*.5f,size.height*.76f))
         }
         Column(Modifier.weight(1f)) {
-            Text("Stato veicolo",color=GtWhite,fontSize=17.sp,fontWeight=FontWeight.Bold)
-            Text("Diagnosi non verificata",color=GtAmber,fontSize=12.sp)
-            Text("CAN-BUS: "+canState+" • OBD-II: "+obdState,color=GtSteel,fontSize=10.sp)
+            Text("Stato veicolo",color=GtWhite,fontSize=17.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold)
+            Text("Diagnosi non verificata",color=GtAmber,fontSize=12.sp,lineHeight=14.sp)
+            Text("CAN-BUS: "+canState+" • OBD-II: "+obdState,color=GtSteel,fontSize=10.sp,lineHeight=12.sp)
         }
         GtGlyph("chevron",GtSteel,Modifier.size(20.dp))
     }
 }
 private data class Tile(val icon:String,val title:String,val key:String,val unit:String,val decimals:Int=0)
 @Composable private fun GtTile(art:GtArt,tile:Tile,m:Measurement?,modifier:Modifier,onClick:()->Unit) {
-    BoxWithConstraints(modifier.heightIn(min=65.dp).gtPanel(11).clickable(role=Role.Button,onClick=onClick).padding(horizontal=5.dp,vertical=7.dp)) {
-        val small=maxWidth<105.dp
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-            Art(art,tile.icon,Modifier.size(if(small)24.dp else 33.dp))
+    // All nine cards share a width-driven height. Explicit line heights prevent the
+    // inherited Material typography from stretching wrapped labels on narrow screens.
+    BoxWithConstraints(modifier.gtPanel(11).clickable(role=Role.Button,onClick=onClick)
+        .padding(horizontal=5.dp,vertical=5.dp)) {
+        val iconSize=(maxWidth.value*.24f).coerceIn(18f,42f)
+        val textWidth=(maxWidth.value-iconSize-4f).coerceAtLeast(1f)
+        val titleSize=(textWidth/(tile.title.length*.55f)).coerceIn(8f,14f)
+        val reading=measure(m,tile.decimals)
+        val valueSize=(textWidth/(reading.length*.62f+tile.unit.length*.38f+.5f)).coerceIn(10f,24f)
+        val unitSize=(valueSize*.64f).coerceIn(8f,14f)
+        Row(Modifier.fillMaxWidth().height((maxWidth*.42f).coerceIn(44.dp,86.dp)),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            Art(art,tile.icon,Modifier.size(iconSize.dp))
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                Text(tile.title,color=GtWhite,fontSize=if(small)10.sp else 12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-                Text(measure(m,tile.decimals),color=if(m!=null)GtWhite else GtSteel,fontWeight=FontWeight.Bold,fontSize=if(small)16.sp else 21.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(tile.unit,color=GtSteel,fontSize=9.sp,maxLines=1)
+                Text(tile.title,color=GtWhite,fontSize=titleSize.sp,lineHeight=(titleSize*1.12f).sp,
+                    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
+                Text(buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight=FontWeight.Bold,fontSize=valueSize.sp)) { append(reading) }
+                    append(" ")
+                    withStyle(SpanStyle(fontWeight=FontWeight.Normal,fontSize=unitSize.sp,color=GtSteel)) { append(tile.unit) }
+                },color=if(m!=null)GtWhite else GtSteel,lineHeight=(valueSize*1.12f).sp,
+                    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
                 if(tile.icon=="fuel") {
                     Row(horizontalArrangement=Arrangement.spacedBy(2.dp)) {
-                        repeat(8){ i->Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(1.dp)).background(if(m?.value?.let{it>=((i+1)*12.5)}==true)GtRed else Color(0xFF434346))) }
+                        repeat(8){ i->Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(1.dp))
+                            .background(if(m?.value?.let{it>=((i+1)*12.5)}==true)GtRed else Color(0xFF434346))) }
                     }
                 }
             }
