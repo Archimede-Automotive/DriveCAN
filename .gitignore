@@ -1,0 +1,15 @@
+# Local signing and credentials
+*.p12
+*.jks
+*.keystore
+*.key
+*.pem
+*.base64
+*.b64
+.env
+.env.*
+rclone.conf
+*automotive*rclone*.conf
+local.properties
+.gradle/
+**/build/
