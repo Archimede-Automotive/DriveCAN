@@ -2,7 +2,7 @@
 
 Native offline read-only diagnostics foundation for Ford Fiesta and OSSURET QS8 portrait Android screen. DriveHome remains the cockpit/launcher; DriveCAN is not a launcher.
 
-## Status — 0.1.0 diagnostic build
+## Status — 0.2.0 diagnostic build
 - Limited Bluetooth Classic SPP (paired device) ELM-style transport and fixed allowlisted SAE J1979 Mode 01 sampling.
 - Diagnostic UI, supported PID capability checks, unavailable/stale indicators; no fabricated Ford signals.
 - No Ford enhanced PIDs, mileage, steering controls, HS/MS-CAN, QS8 CAN decoder, live IPC or DTC clearing is claimed.
@@ -23,3 +23,5 @@ Only GitHub Releases (never Actions artifacts). The permanent existing drivecan 
 - [Vehicle validation / original Ford display audit](docs/VEHICLE_VALIDATION.md)
 - [Roadmap](ROADMAP.md)
 - [Project context](PROJECT_CONTEXT.md)
+
+GT portrait interface, new vector app icon, independent source settings, real-sample fusion with expiry and optional OBD, local report sharing. QS8 decoder remains unverified; no CAN readings are fabricated. Visual comparison on QS8 pending.

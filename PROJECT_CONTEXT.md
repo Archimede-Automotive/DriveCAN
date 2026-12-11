@@ -11,3 +11,5 @@
 - No mandatory cloud and no external vehicle telemetry.
 - v0.1.0: initial minimal Bluetooth Classic SPP + allowlisted OBD-II Mode 01 diagnostic sampling; no IPC exposed until certificate-authenticated Binder contract is reviewed.
 - Unit tests and CI builds are not proof of compatibility with the actual car or adapter.
+
+- v0.2.0: approved GT mockups guide the portrait UI; CAN-BUS preferred when verified, OBD optional. Never show mockup readings as actual values. No verified QS8 transport yet.
