@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
                                 val k=i*2+j
                                 Box(Modifier.weight(1f)) {
                                     Panel(onClick={ if(k==5) {
-                                        val report="DriveCAN 0.2.0\nCAN QS8: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
+                                        val report="DriveCAN 0.2.1\nCAN QS8: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
                                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Esporta report"))
                                     } else page=k+1 }) {
                                         Text(icons[k],color=Red,fontSize=30.sp)
@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("CAN-BUS QS8",Modifier.weight(1f)); Switch(checked=canEnabled,onCheckedChange={canEnabled=it}) }
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("OBD-II facoltativo",Modifier.weight(1f)); Switch(checked=enabled,enabled=!busy,onCheckedChange={enabled=it;if(!it){obd.disconnect();samples=emptyMap();state="Disattivato"}}) }
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("Preferisci CAN-BUS",Modifier.weight(1f)); Switch(checked=preferCan,onCheckedChange={preferCan=it}) }
-                            Text("Solo lettura • Offline • v0.2.0",color=Steel)
+                            Text("Solo lettura • Offline • v0.2.1",color=Steel)
                             Text("Il decoder QS8 non ha ancora un driver verificato.",color=Amber)
                         }
                     }

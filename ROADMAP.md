@@ -15,3 +15,6 @@
 
 ## v0.2.0
 GT portrait interface, app icon, source priority and freshness tests, optional OBD and report sharing. Actual QS8 decoder transport and physical visual QA remain pending.
+
+## v0.2.1
+Official approved metallic D / green microchip launcher artwork, density variants and adaptive icon. Physical launcher QA pending.

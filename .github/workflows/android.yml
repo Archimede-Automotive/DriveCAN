@@ -33,6 +33,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Generate approved Android launcher icons
+        run: |
+          python3 -m pip install Pillow==11.3.0
+          python3 scripts/generate_launcher_icons.py
       - name: Unit tests, lint, compile release
         run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon --stacktrace
       - name: Verify installed permission surface
@@ -91,7 +95,7 @@ jobs:
           if gh release view "v$version" >/dev/null 2>&1; then echo "::error::Tag exists; refusing overwrite"; exit 1; fi
           head=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
           [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::main advanced"; exit 1; }
-          gh release create "v$version" "DriveCAN-$version-test.apk" "DriveCAN-$version-test.apk.sha256" --target "$GITHUB_SHA" --title "DriveCAN $version — GT dual-source diagnostic" --notes "GT interface, optional OBD sampling, source fusion foundation and local report sharing. No Ford-enhanced CAN, OEM odometer, QS8 CAN decoder or validated physical Fiesta compatibility. Preserve original Ford display. Unit tests and signature pin verification passed. Download APK from this Release." --prerelease
+          gh release create "v$version" "DriveCAN-$version-test.apk" "DriveCAN-$version-test.apk.sha256" --target "$GITHUB_SHA" --title "DriveCAN $version — GT dual-source diagnostic" --notes "Official approved metallic DriveCAN icon, legacy, round and adaptive Android launcher resources; GT interface, optional OBD sampling and source fusion. No Ford-enhanced CAN, OEM odometer, QS8 CAN decoder or validated physical Fiesta compatibility. Preserve original Ford display. Unit tests and signature pin verification passed. Download APK from this Release." --prerelease
       - name: Mirror release to private Drive
         if: steps.publish.outcome == 'success'
         env:

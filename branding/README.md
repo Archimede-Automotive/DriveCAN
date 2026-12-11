@@ -1,3 +1,3 @@
 # Official DriveCAN artwork
 
-Place the approved, unmodified high-resolution PNG here as `drivecan-icon.png`. The Android icon generator will use this artwork for legacy, round and adaptive launcher icons. Do not substitute a vector reinterpretation.
+`drivecan-icon.png` is the approved original PNG. Do not redraw it. Run `python3 scripts/generate_launcher_icons.py` with Pillow before local Gradle builds; CI performs this step automatically. The circular and adaptive variants fit the original artwork within the safe region, preserving the microchip and chrome bezel at the expense of some padding.

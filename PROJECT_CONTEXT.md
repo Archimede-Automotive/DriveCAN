@@ -13,3 +13,5 @@
 - Unit tests and CI builds are not proof of compatibility with the actual car or adapter.
 
 - v0.2.0: approved GT mockups guide the portrait UI; CAN-BUS preferred when verified, OBD optional. Never show mockup readings as actual values. No verified QS8 transport yet.
+
+- v0.2.1: official approved DriveCAN artwork, preserved PNG, generated legacy/round/adaptive icons. Package and signer unchanged.
