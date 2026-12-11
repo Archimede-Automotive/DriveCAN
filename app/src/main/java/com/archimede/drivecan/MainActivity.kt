@@ -35,13 +35,11 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
-private val Night = Color(0xFF080B11)
-private val Red = Color(0xFFFF3549)
-private val Steel = Color(0xFFBAC6D5)
+private val Night = Color(0xFF08090A)
+private val Red = Color(0xFFFF1633)
+private val Steel = Color(0xFFB7B9BE)
 private val Green = Color(0xFF57E783)
 private val Amber = Color(0xFFFFC45B)
-private val tabs = listOf("Home","Sorgenti","Parametri","Diagnostica","Veicolo","Impostazioni")
-private val symbols = listOf("⌂","◇","◴","⚙","▱","☷")
 private val extra = listOf("ODO totale","Trip A","Trip B","Consumo istantaneo","Consumo medio","Autonomia","Temperatura esterna","Porte","Fari","Climatizzazione","Comandi al volante","DTC")
 class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
@@ -58,6 +56,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("MissingPermission")
     @Composable private fun Dashboard() {
         var page by remember { mutableIntStateOf(0) }
+        val art = rememberGtArt()
+        var history by remember { mutableStateOf<Map<String,List<Measurement>>>(emptyMap()) }
         var state by remember { mutableStateOf("Assente") }
         var busy by remember { mutableStateOf(false) }
         var enabled by remember { mutableStateOf(true) }
@@ -73,38 +73,16 @@ class MainActivity : ComponentActivity() {
         val valid = samples.values.groupBy { it.key }.mapValues { Fusion.choose(it.value,now,preferCan) }
         val canState = if (canEnabled) "Non verificato" else "Disattivato"
         val obdState = if (!enabled) "Disattivato" else if (busy) "Verifica in corso" else if (samples.isNotEmpty()) "Sessione chiusa" else "Assente"
-        MaterialTheme(colorScheme=darkColorScheme(primary=Red,background=Night,surface=Color(0xFF151B25),onSurface=Color.White)) {
+        val exportReport = {
+            val report = "DriveCAN "+BuildConfig.VERSION_NAME+"\nCAN QS8: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Esporta report"))
+        }
+        MaterialTheme(colorScheme=darkColorScheme(primary=Red,background=Night,surface=Color(0xFF141416),onSurface=Color.White)) {
             Column(Modifier.fillMaxSize().background(Night).statusBarsPadding().navigationBarsPadding()) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Header(page==0)
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=8.dp, vertical=4.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    GtHeader(art, onSettings={page=5})
                     if(page==0) {
-                        Panel {
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                                Status("CAN-BUS",canState,Amber)
-                                Status("OBD-II",obdState,Steel)
-                                Status("Solo lettura","Attivo",Green)
-                            }
-                            HorizontalDivider(color=Steel.copy(alpha=.2f))
-                            Text("Ultimo campione: "+(samples.values.mapNotNull{it.timestampMs}.maxOrNull()?.let { java.text.DateFormat.getTimeInstance().format(java.util.Date(it)) } ?: "—"),color=Steel,fontSize=13.sp)
-                        }
-                        val names=listOf("Sorgenti dati","Parametri live","Diagnostica","Veicolo","Impostazioni","Esporta report")
-                        val desc=listOf("CAN-BUS, OBD-II e fusione","Dati della vettura","Centraline e connessione","Ford Fiesta • profilo","Priorità e sorgenti","Report locale e compatibilità")
-                        val icons=listOf("◇","◴","⚙","▱","☷","▤")
-                        for(i in 0..2) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                            for(j in 0..1) {
-                                val k=i*2+j
-                                Box(Modifier.weight(1f)) {
-                                    Panel(onClick={ if(k==5) {
-                                        val report="DriveCAN 0.2.1\nCAN QS8: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
-                                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Esporta report"))
-                                    } else page=k+1 }) {
-                                        Text(icons[k],color=Red,fontSize=30.sp)
-                                        Text(names[k],fontWeight=FontWeight.Bold,fontSize=19.sp)
-                                        Text(desc[k],color=Steel,fontSize=12.sp)
-                                    }
-                                }
-                            }
-                        }
+                        GtDashboard(art, valid, canState, obdState, onStatus={page=3}, onTile={page=2})
                     } else if(page==1) {
                         Panel {
                             Text("◇  CAN-BUS QS8",fontSize=24.sp,fontWeight=FontWeight.Bold)
@@ -131,7 +109,7 @@ class MainActivity : ComponentActivity() {
                                         if(device!=null) {
                                             busy=true; state="Connessione…"; samples=emptyMap()
                                             scope.launch {
-                                                try { obd.connect(device,{msg->state=msg},{m->samples=samples+((m.key to m.origin) to m)}) }
+                                                try { obd.connect(device,{msg->scope.launch { state=msg }},{m->scope.launch { samples=samples+((m.key to m.origin) to m); history=history+(m.key to ((history[m.key].orEmpty()+m).takeLast(60))) }}) }
                                                 finally { busy=false }
                                             }
                                         }
@@ -157,6 +135,9 @@ class MainActivity : ComponentActivity() {
                             Text(state,color=Steel)
                             Text("Campioni ricevuti: "+samples.size)
                             Text("DTC e centraline Ford: non ancora verificati",color=Steel)
+                            OutlinedButton(onClick={page=1}) { Text("Sorgenti dati • CAN-BUS / OBD-II") }
+                            OutlinedButton(onClick={page=4}) { Text("Profilo veicolo") }
+                            OutlinedButton(onClick=exportReport) { Text("Esporta report") }
                         }
                     } else if(page==4) {
                         Panel {
@@ -165,25 +146,31 @@ class MainActivity : ComponentActivity() {
                             Text("OSSURET QS8 • schermo verticale")
                             Text("Non rimuovere il display Ford prima della verifica delle sue funzioni.",color=Amber)
                         }
+                    } else if(page==6) {
+                        Panel {
+                            Text("Errori (DTC)",fontSize=24.sp,fontWeight=FontWeight.Bold)
+                            Text("Stato non verificato",color=Amber,fontWeight=FontWeight.Bold)
+                            Text("La lettura DTC non è ancora implementata. Non è possibile stabilire se siano presenti errori.",color=Steel)
+                            Text("Nessuna cancellazione o modifica delle centraline.",color=Steel)
+                            OutlinedButton(onClick={page=1}) { Text("Verifica sorgenti") }
+                        }
+                    } else if(page==7) {
+                        GtGraphs(history)
                     } else {
                         Panel {
                             Text("Impostazioni",fontSize=24.sp,fontWeight=FontWeight.Bold)
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("CAN-BUS QS8",Modifier.weight(1f)); Switch(checked=canEnabled,onCheckedChange={canEnabled=it}) }
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("OBD-II facoltativo",Modifier.weight(1f)); Switch(checked=enabled,enabled=!busy,onCheckedChange={enabled=it;if(!it){obd.disconnect();samples=emptyMap();state="Disattivato"}}) }
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("Preferisci CAN-BUS",Modifier.weight(1f)); Switch(checked=preferCan,onCheckedChange={preferCan=it}) }
-                            Text("Solo lettura • Offline • v0.2.1",color=Steel)
+                            Text("Solo lettura • Offline • v"+BuildConfig.VERSION_NAME,color=Steel)
+                            OutlinedButton(onClick={page=1}) { Text("Sorgenti e adattatori") }
+                            OutlinedButton(onClick={page=4}) { Text("Profilo veicolo") }
+                            OutlinedButton(onClick=exportReport) { Text("Esporta report") }
                             Text("Il decoder QS8 non ha ancora un driver verificato.",color=Amber)
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().background(Color(0xFF111721)).padding(vertical=8.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
-                    tabs.forEachIndexed { index,name ->
-                        Column(Modifier.weight(1f).clickable{page=index}.padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(symbols[index],fontSize=23.sp,color=if(page==index)Red else Steel)
-                            Text(name,fontSize=10.sp,color=if(page==index)Red else Steel,maxLines=1)
-                        }
-                    }
-                }
+                GtDock(page=page,onPage={page=it})
             }
         }
     }
@@ -193,29 +180,8 @@ class MainActivity : ComponentActivity() {
 }
 @Composable private fun Panel(onClick:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     val shape=RoundedCornerShape(18.dp)
-    val modifier=Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF202A39),Color(0xFF0D1119))),shape).border(1.dp,Brush.verticalGradient(listOf(Color(0xFF536275),Red.copy(alpha=.65f))),shape)
+    val modifier=Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF242426),Color(0xFF0D0D0E))),shape).border(1.dp,Brush.verticalGradient(listOf(Color(0xFF777981),Red.copy(alpha=.65f))),shape)
     Column(if(onClick!=null)modifier.clickable(onClick=onClick).padding(14.dp) else modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)
-}
-@Composable private fun Header(hero:Boolean) {
-    Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.fillMaxWidth()) {
-        Text("A R C H I M E D E",fontSize=15.sp,color=Steel)
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("▰ DRIVE",color=Color.White,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,fontSize=40.sp)
-            Text("CAN",color=Red,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,fontSize=40.sp)
-        }
-        Text("Hub dati veicolo",color=Steel,fontStyle=FontStyle.Italic,fontSize=16.sp)
-        if(hero) {
-            Canvas(Modifier.fillMaxWidth().height(116.dp)) {
-                val w=size.width; val h=size.height
-                val body=Path().apply { moveTo(w*.08f,h*.77f);lineTo(w*.13f,h*.52f);lineTo(w*.31f,h*.36f);lineTo(w*.42f,h*.14f);lineTo(w*.65f,h*.14f);lineTo(w*.83f,h*.42f);lineTo(w*.92f,h*.58f);lineTo(w*.94f,h*.78f);close() }
-                drawPath(body,Brush.verticalGradient(listOf(Color(0xFF4A5E76),Color(0xFF101722))))
-                drawPath(body,Red,style=Stroke(2.dp.toPx()))
-                drawLine(Red,Offset(0f,h*.9f),Offset(w,h*.9f),2.dp.toPx())
-                listOf(.25f,.76f).forEach { x->drawCircle(Night,h*.17f,Offset(w*x,h*.77f));drawCircle(Steel,h*.10f,Offset(w*x,h*.77f),style=Stroke(2.dp.toPx())) }
-            }
-            Text("FORD FIESTA",fontStyle=FontStyle.Italic,fontWeight=FontWeight.Bold,color=Steel,fontSize=19.sp)
-        }
-    }
 }
 @Composable private fun ValueRow(key:String,m:Measurement?,had:Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {

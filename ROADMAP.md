@@ -18,3 +18,6 @@ GT portrait interface, app icon, source priority and freshness tests, optional O
 
 ## v0.2.1
 Official approved metallic D / green microchip launcher artwork, density variants and adaptive icon. Physical launcher QA pending.
+
+## v0.2.2
+Implement new approved GT dashboard with original decorative artwork, live/unknown values, five-tab dock, local real-sample graphs; visual acceptance on QS8 pending.

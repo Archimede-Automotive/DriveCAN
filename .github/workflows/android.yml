@@ -95,7 +95,7 @@ jobs:
           if gh release view "v$version" >/dev/null 2>&1; then echo "::error::Tag exists; refusing overwrite"; exit 1; fi
           head=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
           [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::main advanced"; exit 1; }
-          gh release create "v$version" "DriveCAN-$version-test.apk" "DriveCAN-$version-test.apk.sha256" --target "$GITHUB_SHA" --title "DriveCAN $version — GT dual-source diagnostic" --notes "Official approved metallic DriveCAN icon, legacy, round and adaptive Android launcher resources; GT interface, optional OBD sampling and source fusion. No Ford-enhanced CAN, OEM odometer, QS8 CAN decoder or validated physical Fiesta compatibility. Preserve original Ford display. Unit tests and signature pin verification passed. Download APK from this Release." --prerelease
+          gh release create "v$version" "DriveCAN-$version-test.apk" "DriveCAN-$version-test.apk.sha256" --target "$GITHUB_SHA" --title "DriveCAN $version — GT dual-source diagnostic" --notes "Approved red GT dashboard reference, original decorative artwork, dynamic real/unknown measurements, five-tab navigation and real-sample graphs; optional OBD sampling and source fusion. Visual acceptance on QS8 pending. No Ford-enhanced CAN, OEM odometer, QS8 CAN decoder or validated physical Fiesta compatibility. Preserve original Ford display. Unit tests and signature pin verification passed. Download APK from this Release." --prerelease
       - name: Mirror release to private Drive
         if: steps.publish.outcome == 'success'
         env:

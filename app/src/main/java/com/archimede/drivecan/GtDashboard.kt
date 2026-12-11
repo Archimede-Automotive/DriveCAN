@@ -1,0 +1,283 @@
+package com.archimede.drivecan
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Paint
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlin.math.*
+
+private val GtRed=Color(0xFFFF1633)
+private val GtSteel=Color(0xFFB7B9BE)
+private val GtAmber=Color(0xFFFFC45B)
+private val GtWhite=Color(0xFFF1F1F4)
+private val GtBlack=Color(0xFF08090A)
+
+/** Exact approved original. Crop ONLY decorative artwork; never render example readings or status. */
+internal class GtArt(private val images: Map<String,ImageBitmap>) {
+    fun image(key:String):ImageBitmap = images.getValue(key)
+}
+@Composable internal fun rememberGtArt():GtArt {
+    val context=LocalContext.current
+    return remember(context) {
+        val src=BitmapFactory.decodeResource(context.resources,R.drawable.drivecan_gt_reference,
+            BitmapFactory.Options().apply { inScaled=false })
+        val regions=mapOf(
+            "logo" to intArrayOf(156,1,307,47),
+            "title" to intArrayOf(17,58,209,94),
+            "car" to intArrayOf(160,224,312,346),
+            "oil" to intArrayOf(19,376,65,406),
+            "air" to intArrayOf(174,376,216,405),
+            "battery" to intArrayOf(330,376,367,405),
+            "fuel" to intArrayOf(21,442,56,477),
+            "instant" to intArrayOf(173,443,214,476),
+            "average" to intArrayOf(329,443,369,475),
+            "range" to intArrayOf(19,516,61,552),
+            "odo" to intArrayOf(173,519,214,548),
+            "speed" to intArrayOf(330,516,369,550)
+        )
+        GtArt(regions.mapValues { (_,a) ->
+            val x=(a[0]*src.width/471);val y=(a[1]*src.height/836)
+            val right=(a[2]*src.width/471);val bottom=(a[3]*src.height/836)
+            Bitmap.createBitmap(src,x,y,right-x,bottom-y).asImageBitmap()
+        })
+    }
+}
+@Composable private fun Art(art:GtArt,key:String,modifier:Modifier=Modifier) {
+    Image(bitmap=art.image(key),contentDescription=null,modifier=modifier,contentScale=ContentScale.Fit)
+}
+private fun Modifier.gtPanel(radius:Int=12,selected:Boolean=false,accent:Color=GtRed):Modifier {
+    val shape=RoundedCornerShape(radius.dp)
+    return this.clip(shape).background(Brush.verticalGradient(if(selected) listOf(Color(0xFFB30D24),Color(0xFF47040D),Color(0xFF100104)) else listOf(Color(0xFF262627),Color(0xFF141415),Color(0xFF080809))))
+        .drawBehind {
+            val step=4.dp.toPx()
+            var x=-size.height
+            while(x<size.width){drawLine(Color.White.copy(alpha=.025f),Offset(x,size.height),Offset(x+size.height,0f),.65.dp.toPx());x+=step}
+        }
+        .border(1.dp,Brush.linearGradient(listOf(Color(0xFFD8D8DB),Color(0xFF515157),accent)),shape)
+}
+@Composable internal fun GtHeader(art:GtArt,onSettings:()->Unit) {
+    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Art(art,"logo",Modifier.height(35.dp).fillMaxWidth(.48f))
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).gtPanel(14).padding(horizontal=7.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
+            Art(art,"title",Modifier.weight(1.05f).height(32.dp))
+            Box(Modifier.padding(horizontal=5.dp).width(1.dp).height(25.dp).background(GtSteel.copy(alpha=.45f)))
+            Text("Dati veicolo • OBD / CAN",Modifier.weight(1f),fontSize=11.sp,color=GtWhite,maxLines=2)
+            Box(Modifier.size(44.dp).clickable(role=Role.Button,onClick=onSettings),contentAlignment=Alignment.Center) {
+                GtGlyph("gear",GtSteel,Modifier.size(26.dp))
+            }
+        }
+    }
+}
+private fun measure(m:Measurement?,decimals:Int=0):String = m?.value?.takeIf{it.isFinite()}?.let{
+    String.format(Locale.ITALY,"%,.${decimals}f",it)
+} ?: "—"
+
+@Composable internal fun GtDashboard(art:GtArt,valid:Map<String,Measurement?>,canState:String,obdState:String,onStatus:()->Unit,onTile:()->Unit) {
+    val rpm=valid["Giri motore"]
+    val coolant=valid["Temperatura refrigerante"]
+    val speed=valid["Velocità veicolo"]
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val w=maxWidth
+        Box(Modifier.fillMaxWidth().height(w*.55f).background(Brush.verticalGradient(listOf(GtBlack,Color(0xFF0E0E10),GtBlack)))) {
+            Canvas(Modifier.matchParentSize()) {
+                val center=Offset(size.width*.5f,size.height*.52f)
+                drawLine(GtRed.copy(alpha=.12f),center,Offset(0f,size.height),22.dp.toPx())
+                drawLine(GtRed.copy(alpha=.12f),center,Offset(size.width,size.height),22.dp.toPx())
+                drawLine(GtRed,center,Offset(size.width*.05f,size.height),1.5.dp.toPx())
+                drawLine(GtRed,center,Offset(size.width*.95f,size.height),1.5.dp.toPx())
+                drawLine(GtRed.copy(alpha=.65f),Offset(size.width*.38f,size.height*.39f),Offset(size.width*.62f,size.height*.39f),1.dp.toPx())
+            }
+            GtGauge(rpm,0.0,8000.0,false,Modifier.align(Alignment.TopStart).padding(top=w*.04f).width(w*.355f).aspectRatio(1f))
+            GtGauge(coolant,50.0,130.0,true,Modifier.align(Alignment.TopEnd).padding(top=w*.04f).width(w*.355f).aspectRatio(1f))
+            Column(Modifier.align(Alignment.TopCenter).padding(top=w*.035f),horizontalAlignment=Alignment.CenterHorizontally) {
+                Text(measure(speed),fontSize=(w.value*.14f).coerceIn(34f,76f).sp,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,color=GtWhite,maxLines=1)
+                Text("km/h",fontSize=(w.value*.034f).coerceIn(12f,19f).sp,fontWeight=FontWeight.Bold,fontStyle=FontStyle.Italic,color=GtWhite)
+            }
+            Art(art,"car",Modifier.align(Alignment.BottomCenter).width(w*.34f).height(w*.27f))
+        }
+    }
+    val tiles=listOf(
+        Tile("oil","Temp. olio","Temperatura olio","°C"),
+        Tile("air","Temp. aria","Temperatura esterna","°C"),
+        Tile("battery","Tensione","Tensione modulo","V",1),
+        Tile("fuel","Carburante","Livello carburante","%"),
+        Tile("instant","Consumo ist.","Consumo istantaneo","l/100 km",1),
+        Tile("average","Consumo medio","Consumo medio","l/100 km",1),
+        Tile("range","Autonomia","Autonomia","km"),
+        Tile("odo","Chilometraggio","ODO totale","km"),
+        Tile("speed","Velocità media","Velocità media","km/h")
+    )
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+        tiles.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                row.forEach { tile -> GtTile(art,tile,valid[tile.key],Modifier.weight(1f),onTile) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().gtPanel(12,accent=GtAmber).clickable(role=Role.Button,onClick=onStatus).padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Canvas(Modifier.size(31.dp)) {
+            drawCircle(GtAmber.copy(alpha=.13f));drawCircle(GtAmber,style=Stroke(1.5.dp.toPx()))
+            drawLine(GtAmber,Offset(size.width*.5f,size.height*.23f),Offset(size.width*.5f,size.height*.60f),2.5.dp.toPx(),StrokeCap.Round)
+            drawCircle(GtAmber,2.dp.toPx(),Offset(size.width*.5f,size.height*.76f))
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Stato veicolo",color=GtWhite,fontSize=17.sp,fontWeight=FontWeight.Bold)
+            Text("Diagnosi non verificata",color=GtAmber,fontSize=12.sp)
+            Text("CAN-BUS: "+canState+" • OBD-II: "+obdState,color=GtSteel,fontSize=10.sp)
+        }
+        GtGlyph("chevron",GtSteel,Modifier.size(20.dp))
+    }
+}
+private data class Tile(val icon:String,val title:String,val key:String,val unit:String,val decimals:Int=0)
+@Composable private fun GtTile(art:GtArt,tile:Tile,m:Measurement?,modifier:Modifier,onClick:()->Unit) {
+    BoxWithConstraints(modifier.heightIn(min=65.dp).gtPanel(11).clickable(role=Role.Button,onClick=onClick).padding(horizontal=5.dp,vertical=7.dp)) {
+        val small=maxWidth<105.dp
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            Art(art,tile.icon,Modifier.size(if(small)24.dp else 33.dp))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                Text(tile.title,color=GtWhite,fontSize=if(small)10.sp else 12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text(measure(m,tile.decimals),color=if(m!=null)GtWhite else GtSteel,fontWeight=FontWeight.Bold,fontSize=if(small)16.sp else 21.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(tile.unit,color=GtSteel,fontSize=9.sp,maxLines=1)
+                if(tile.icon=="fuel") {
+                    Row(horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                        repeat(8){ i->Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(1.dp)).background(if(m?.value?.let{it>=((i+1)*12.5)}==true)GtRed else Color(0xFF434346))) }
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable private fun GtGauge(m:Measurement?,min:Double,max:Double,temp:Boolean,modifier:Modifier) {
+    Box(modifier,contentAlignment=Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val s=size.minDimension
+            val c=Offset(size.width/2,size.height/2)
+            val r=s*.47f
+            val sw=s*.022f
+            drawCircle(Brush.radialGradient(listOf(Color(0xFF171719),GtBlack),center=c,radius=r),r,c)
+            drawCircle(Brush.linearGradient(listOf(Color(0xFFE7E7EA),Color(0xFF535359),Color(0xFFBFC0C4),Color(0xFF363638))),r,c,style=Stroke(sw))
+            drawCircle(Color(0xFF606064),r*.92f,c,style=Stroke(sw*.4f))
+            val begin=if(temp)180f else 140f
+            val sweep=if(temp)180f else 260f
+            val arcR=r*.85f
+            val rect=Offset(c.x-arcR,c.y-arcR)
+            drawArc(GtSteel.copy(alpha=.5f),begin,sweep,false,rect,Size(arcR*2,arcR*2),style=Stroke(sw*.75f))
+            drawArc(GtRed,begin+sweep*.82f,sweep*.18f,false,rect,Size(arcR*2,arcR*2),style=Stroke(sw*2))
+            val steps=if(temp)8 else 32
+            val native=drawContext.canvas.nativeCanvas
+            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {color=android.graphics.Color.WHITE;textAlign=Paint.Align.CENTER;textSize=s*.079f;typeface=android.graphics.Typeface.DEFAULT_BOLD}
+            for(i in 0..steps){
+                val angle=(begin+sweep*i/steps)*Math.PI/180
+                val major=if(temp)i%4==0 else i%4==0
+                val inner=if(major)r*.72f else r*.80f
+                val p1=Offset(c.x+(cos(angle)*inner).toFloat(),c.y+(sin(angle)*inner).toFloat())
+                val p2=Offset(c.x+(cos(angle)*r*.91).toFloat(),c.y+(sin(angle)*r*.91).toFloat())
+                drawLine(if(i>=steps*.82)GtRed else GtWhite,p1,p2,if(major)sw*.68f else sw*.3f,StrokeCap.Round)
+                if(major){
+                    val label=if(temp)(50+i*10).toString() else (i/4).toString()
+                    val lr=r*.57f
+                    native.drawText(label,c.x+(cos(angle)*lr).toFloat(),c.y+(sin(angle)*lr).toFloat()+s*.027f,paint)
+                }
+            }
+            m?.value?.takeIf{it.isFinite()}?.let{value->
+                val angle=(begin+sweep*((value-min)/(max-min)).coerceIn(0.0,1.0))*Math.PI/180
+                val inner=r*.70f;val outer=r*.91f
+                drawLine(GtRed.copy(alpha=.25f),Offset(c.x+(cos(angle)*inner).toFloat(),c.y+(sin(angle)*inner).toFloat()),Offset(c.x+(cos(angle)*outer).toFloat(),c.y+(sin(angle)*outer).toFloat()),sw*3,StrokeCap.Round)
+                drawLine(GtRed,Offset(c.x+(cos(angle)*inner).toFloat(),c.y+(sin(angle)*inner).toFloat()),Offset(c.x+(cos(angle)*outer).toFloat(),c.y+(sin(angle)*outer).toFloat()),sw,StrokeCap.Round)
+            }
+        }
+        Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.offset(y=if(temp)11.dp else 8.dp)) {
+            Text(measure(m),fontSize=23.sp,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,color=GtWhite,maxLines=1)
+            Text(if(temp)"°C" else "RPM",color=GtSteel,fontSize=11.sp)
+        }
+        if(!temp)Text("×1000",Modifier.align(Alignment.BottomCenter).padding(bottom=12.dp),color=GtSteel,fontSize=9.sp)
+    }
+}
+@Composable internal fun GtDock(page:Int,onPage:(Int)->Unit) {
+    val entries=listOf(Triple(0,"Dashboard","gauge"),Triple(2,"Dati live","list"),Triple(3,"Diagnosi","engine"),Triple(6,"Errori (DTC)","doc"),Triple(7,"Grafici","chart"))
+    val active=if(page==1||page==4||page==5)3 else page
+    Column(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().gtPanel(18).padding(4.dp),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+            entries.forEach{(id,title,glyph)->
+                val selected=id==active
+                Column(Modifier.weight(1f).heightIn(min=63.dp).then(if(selected)Modifier.gtPanel(11,true) else Modifier).clickable(role=Role.Tab){onPage(id)}.padding(horizontal=2.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    GtGlyph(glyph,if(selected)GtWhite else GtSteel,Modifier.size(26.dp))
+                    Text(title,color=GtWhite,fontSize=10.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,maxLines=2)
+                }
+            }
+        }
+        Row(Modifier.padding(top=4.dp).width(74.dp).height(3.dp)) {
+            listOf(Color(0xFF008C45),Color.White,Color(0xFFCD212A)).forEach{Box(Modifier.weight(1f).fillMaxHeight().background(it))}
+        }
+    }
+}
+@Composable private fun GtGlyph(kind:String,color:Color,modifier:Modifier) {
+    Canvas(modifier) {
+        val w=size.width;val h=size.height;val stroke=w*.075f
+        fun p(x:Float,y:Float)=Offset(w*x,h*y)
+        fun line(x:Float,y:Float,a:Float,b:Float)=drawLine(color,p(x,y),p(a,b),stroke,StrokeCap.Round)
+        fun outline(points:List<Pair<Float,Float>>,close:Boolean=false){
+            val path=Path().apply {moveTo(points.first().first*w,points.first().second*h);points.drop(1).forEach{lineTo(it.first*w,it.second*h)};if(close)close()}
+            drawPath(path,color,style=Stroke(stroke,cap=StrokeCap.Round,join=StrokeJoin.Round))
+        }
+        when(kind){
+            "gauge"->{drawArc(color,140f,260f,false,p(.12f,.12f),Size(w*.76f,h*.76f),style=Stroke(stroke));line(.5f,.5f,.75f,.28f);drawCircle(color,w*.055f,p(.5f,.5f))}
+            "list"->{for(i in 0..2){val y=.25f+i*.25f;drawCircle(color,w*.055f,p(.17f,y));line(.34f,y,.85f,y)}}
+            "engine"->{outline(listOf(.1f to .38f,.25f to .38f,.35f to .23f,.65f to .23f,.76f to .35f,.86f to .35f,.86f to .73f,.70f to .73f,.61f to .83f,.34f to .83f,.22f to .68f,.1f to .68f),true);line(.03f,.42f,.03f,.64f);line(.43f,.11f,.62f,.11f);line(.95f,.42f,.95f,.66f)}
+            "doc"->{outline(listOf(.23f to .10f,.62f to .10f,.78f to .28f,.78f to .90f,.23f to .90f),true);line(.35f,.40f,.65f,.40f);line(.35f,.55f,.65f,.55f);line(.35f,.70f,.57f,.70f)}
+            "chart"->{line(.14f,.10f,.14f,.86f);line(.14f,.86f,.91f,.86f);outline(listOf(.22f to .67f,.44f to .43f,.59f to .55f,.85f to .25f));line(.70f,.25f,.85f,.25f);line(.85f,.25f,.85f,.40f)}
+            "gear"->{drawCircle(color,w*.25f,p(.5f,.5f),style=Stroke(stroke));drawCircle(color,w*.11f,p(.5f,.5f),style=Stroke(stroke));repeat(8){val a=it*Math.PI/4;drawLine(color,p(.5f+.27f*cos(a).toFloat(),.5f+.27f*sin(a).toFloat()),p(.5f+.42f*cos(a).toFloat(),.5f+.42f*sin(a).toFloat()),stroke,StrokeCap.Round)}}
+            else->{line(.32f,.18f,.68f,.50f);line(.68f,.50f,.32f,.82f)}
+        }
+    }
+}
+@Composable internal fun GtGraphs(history:Map<String,List<Measurement>>) {
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Text("Grafici",fontSize=24.sp,color=GtWhite,fontWeight=FontWeight.Bold)
+        Text("Campioni reali acquisiti durante questa apertura dell'app; non è un monitoraggio continuo.",color=GtSteel,fontSize=12.sp)
+        if(history.isEmpty())Text("Nessun campione acquisito. Esegui una lettura dalle sorgenti.",Modifier.fillMaxWidth().gtPanel().padding(12.dp),color=GtAmber)
+        history.toSortedMap().forEach{(key,raw)->
+            val samples=raw.filter{it.quality==Quality.REAL&&it.value?.isFinite()==true&&it.timestampMs!=null}.sortedBy{it.timestampMs}
+            if(samples.isNotEmpty()){
+                Column(Modifier.fillMaxWidth().gtPanel().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                    Text(key,color=GtWhite,fontWeight=FontWeight.Bold)
+                    Text("${samples.size} campioni • ultimo: ${measure(samples.last(),1)} ${samples.last().unit}",color=GtSteel,fontSize=12.sp)
+                    if(samples.size<2)Text("Servono almeno due letture per il grafico.",color=GtAmber,fontSize=12.sp)
+                    else Canvas(Modifier.fillMaxWidth().height(100.dp)){
+                        val min=samples.minOf{it.value!!};val max=samples.maxOf{it.value!!};val span=(max-min).coerceAtLeast(.001)
+                        val t0=samples.first().timestampMs!!;val ts=(samples.last().timestampMs!!-t0).coerceAtLeast(1)
+                        fun pos(m:Measurement)=Offset(((m.timestampMs!!-t0).toDouble()/ts*size.width).toFloat(),(size.height*.9-(m.value!!-min)/span*size.height*.8).toFloat())
+                        samples.zipWithNext().forEach{(a,b)->drawLine(GtRed,pos(a),pos(b),2.dp.toPx(),StrokeCap.Round)}
+                        samples.forEach{drawCircle(GtWhite,2.dp.toPx(),pos(it))}
+                    }
+                }
+            }
+        }
+    }
+}
