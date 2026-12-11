@@ -1,0 +1,105 @@
+name: Android CI / signed Releases only
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish signed diagnostic APK 0.1.0
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: drivecan-build-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Unit tests, lint, compile release
+        run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon --stacktrace
+      - name: Verify installed permission surface
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/permissions.txt"
+          python3 scripts/check_permissions.py "$RUNNER_TEMP/permissions.txt"
+      - name: Check if immutable release already exists
+        id: check
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign, verify permanent certificate and checksum
+        if: steps.check.outputs.exists == 'false'
+        env:
+          KEYSTORE_B64: ${{ secrets.DRIVECAN_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DRIVECAN_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DRIVECAN_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DRIVECAN_KEY_ALIAS }}
+          EXPECTED_CERT: ${{ vars.DRIVECAN_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          set +x
+          : "${KEYSTORE_B64:?Missing signing key}"
+          : "${STORE_PASSWORD:?Missing store password}"
+          : "${KEY_PASSWORD:?Missing key password}"
+          [[ "$KEY_ALIAS" == "drivecan" ]] || { echo "::error::Incorrect original key alias"; exit 1; }
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid cert pin"; exit 1; }
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/drivecan.p12"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/drivecan.p12"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/drivecan.p12" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "DriveCAN-${{ steps.check.outputs.version }}-test.apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "DriveCAN-${{ steps.check.outputs.version }}-test.apk" > "$RUNNER_TEMP/signature.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/signature.txt" >/dev/null
+          sha256sum "DriveCAN-${{ steps.check.outputs.version }}-test.apk" > "DriveCAN-${{ steps.check.outputs.version }}-test.apk.sha256"
+      - name: Publish immutable prerelease
+        id: publish
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.check.outputs.version }}"
+          if gh release view "v$version" >/dev/null 2>&1; then echo "::error::Tag exists; refusing overwrite"; exit 1; fi
+          head=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          [[ "$head" == "$GITHUB_SHA" ]] || { echo "::error::main advanced"; exit 1; }
+          gh release create "v$version" "DriveCAN-$version-test.apk" "DriveCAN-$version-test.apk.sha256" --target "$GITHUB_SHA" --title "DriveCAN $version — initial OBD diagnostic" --notes "Read-only limited Bluetooth Classic / OBD-II Mode 01 initial sampling. No Ford-enhanced CAN, OEM odometer, QS8 CAN decoder or validated physical Fiesta compatibility. Preserve original Ford display. Unit tests and signature pin verification passed. Download APK from this Release." --prerelease
+      - name: Mirror release to private Drive
+        if: steps.publish.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMOTIVE_DRIVE_CONFIG: ${{ secrets.AUTOMOTIVE_DRIVE_CONFIG }}
+          DRIVECAN_CERT_SHA256: ${{ vars.DRIVECAN_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${AUTOMOTIVE_DRIVE_CONFIG:-}" ]]; then echo "::warning::Drive mirror credentials unavailable; release preserved"; exit 0; fi
+          command -v rclone >/dev/null || (sudo apt-get update && sudo apt-get install -y rclone)
+          python3 scripts/sync-latest-apk.py DriveCAN
