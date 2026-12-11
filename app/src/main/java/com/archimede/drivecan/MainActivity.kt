@@ -22,23 +22,27 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var permissionGranted by mutableStateOf(false)
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }
     private lateinit var obd: ObdSession
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         obd = ObdSession(this)
-        if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
-            permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        permissionGranted = Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        if (!permissionGranted) permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
         setContent { Dashboard() }
     }
     override fun onDestroy() { obd.disconnect(); super.onDestroy() }
-    @Suppress("MissingPermission")
+    @android.annotation.SuppressLint("MissingPermission")
     @Composable private fun Dashboard() {
         var selected by remember { mutableStateOf<BluetoothDevice?>(null) }
         var state by remember { mutableStateOf("Non connesso") }
         var measurements by remember { mutableStateOf<Map<String, Measurement>>(emptyMap()) }
         var busy by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
+        val devices = remember(permissionGranted, state) { if (permissionGranted) obd.paired() else emptyList() }
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
         val night = Color(0xFF080D17); val red = Color(0xFFFF4854)
         MaterialTheme(colorScheme = darkColorScheme(primary = red, background = night, surface = Color(0xFF151C2A))) {
             LazyColumn(Modifier.fillMaxSize().background(night).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -52,10 +56,9 @@ class MainActivity : ComponentActivity() {
                     Text(state)
                     Text("Bluetooth Classic SPP · dispositivi già associati", color = Color.LightGray, fontSize = 12.sp)
                 }
-                if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                if (!permissionGranted) {
                     item { Button(onClick = { permission.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text("Autorizza Bluetooth") } }
                 } else {
-                    val devices = remember(state) { obd.paired() }
                     items(devices.size) { i ->
                         val d = devices[i]
                         Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { selected = d }) {
@@ -77,7 +80,7 @@ class MainActivity : ComponentActivity() {
                 items(ObdProtocol.supported.size) { i ->
                     val p = ObdProtocol.supported[i]
                     val m = measurements[p.key]
-                    val age = m?.timestampMs?.let { System.currentTimeMillis() - it } ?: Long.MAX_VALUE
+                    val age = m?.timestampMs?.let { now - it } ?: Long.MAX_VALUE
                     val value = if (age < 30000 && m?.value != null) "%.1f %s".format(m.value, m.unit) else "Non disponibile / non aggiornato"
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
