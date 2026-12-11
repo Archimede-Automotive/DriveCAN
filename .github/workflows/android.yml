@@ -61,7 +61,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.DRIVECAN_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.DRIVECAN_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.DRIVECAN_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.DRIVECAN_KEY_ALIAS }}
+          KEY_ALIAS: drivecan
           EXPECTED_CERT: ${{ vars.DRIVECAN_CERT_SHA256 }}
         run: |
           set -euo pipefail
