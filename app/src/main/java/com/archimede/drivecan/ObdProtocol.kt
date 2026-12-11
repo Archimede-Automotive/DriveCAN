@@ -21,7 +21,7 @@ object ObdProtocol {
     )
     fun decode(pid: Int, bytes: List<Int>): Double? {
         val spec = supported.firstOrNull { it.code == pid } ?: return null
-        if (bytes.size < spec.bytes || bytes.take(spec.bytes).any { it !in 0..255 }) return null
+        if (bytes.size != spec.bytes || bytes.any { it !in 0..255 }) return null
         val a = bytes[0]; val b = bytes.getOrElse(1) { 0 }
         return when(pid) {
             0x04, 0x11, 0x2F -> a * 100.0 / 255.0
@@ -38,6 +38,20 @@ object ObdProtocol {
         val bits = supports[group] ?: return false
         val bit = 31 - (pid - group - 1)
         return (bits ushr bit and 1) != 0
+    }
+    /** Header-off ELM Mode 01 reply: one complete, unambiguous payload, exact length. */
+    fun parseMode01Reply(raw: String, pid: Int): List<Int>? {
+        val expectedBytes = if (pid in listOf(0x00, 0x20, 0x40)) 4
+            else supported.firstOrNull { it.code == pid }?.bytes ?: return null
+        if (raw.length > 2048 || !raw.endsWith(">") || raw.count { it == '>' } != 1) return null
+        val request = "01%02X".format(pid)
+        val lines = raw.dropLast(1).replace("\r", "\n").lines()
+            .map { it.trim().replace(" ", "").uppercase(java.util.Locale.ROOT) }
+            .filter { it.isNotEmpty() && it != request && it != "SEARCHING..." }
+        if (lines.size != 1) return null
+        val frame = parseHex(lines.single()) ?: return null
+        if (frame.size != expectedBytes + 2 || frame[0] != 0x41 || frame[1] != pid) return null
+        return frame.drop(2)
     }
     fun parseHex(line: String): List<Int>? {
         val normalized = line.trim().replace(" ", "").replace("\r", "").replace("\n", "")

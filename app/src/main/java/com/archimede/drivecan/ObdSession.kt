@@ -8,6 +8,8 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import android.os.SystemClock
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -62,25 +64,21 @@ class ObdSession(private val context: Context) {
         val i = input ?: return ""
         synchronized(lock) {
             o.write((c + "\r").toByteArray(Charsets.US_ASCII)); o.flush()
-            val out = StringBuilder(); val start = System.currentTimeMillis()
-            while (System.currentTimeMillis() - start < 2800 && out.length < 2048) {
+            val out = StringBuilder(); val start = SystemClock.elapsedRealtime()
+            while (SystemClock.elapsedRealtime() - start < 2800 && out.length < 2048) {
                 if (i.available() > 0) {
                     val value = i.read()
-                    if (value < 0 || value == 62) break
+                    if (value < 0) throw IOException("Adapter stream closed")
                     out.append(value.toChar())
+                    if (value == 62) return out.toString().uppercase(java.util.Locale.ROOT)
                 } else Thread.sleep(20)
             }
-            return out.toString().uppercase()
+            // Never reuse a desynchronized connection or parse a partial response.
+            throw IOException("Incomplete adapter response")
         }
     }
     private fun response(request: String, pid: Int): List<Int> {
-        val raw = command(request)
-        // Reject unsolicited/ambiguous replies rather than interpreting arbitrary text as telemetry.
-        val payload = raw.replace("\r", "\n").lines().mapNotNull { line ->
-            val t = line.trim().replace(" ", "")
-            if (!t.startsWith("41%02X".format(pid))) null else ObdProtocol.parseHex(t)?.drop(2)
-        }
-        return if (payload.size == 1) payload.single() else emptyList()
+        return ObdProtocol.parseMode01Reply(command(request), pid).orEmpty()
     }
     fun disconnect() { try { socket?.close() } catch (_: Exception) {}; socket = null; input = null; output = null }
 }
