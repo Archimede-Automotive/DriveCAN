@@ -23,7 +23,15 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,7 +56,6 @@ internal class GtArt(private val images: Map<String,ImageBitmap>) {
         val src=BitmapFactory.decodeResource(context.resources,R.drawable.drivecan_gt_reference,
             BitmapFactory.Options().apply { inScaled=false })
         val regions=mapOf(
-            "logo" to intArrayOf(156,1,307,47),
             "title" to intArrayOf(17,58,209,94),
             "car" to intArrayOf(160,224,312,346),
             "oil" to intArrayOf(19,376,65,406),
@@ -83,7 +90,6 @@ private fun Modifier.gtPanel(radius:Int=12,selected:Boolean=false,accent:Color=G
 }
 @Composable internal fun GtHeader(art:GtArt,onSettings:()->Unit) {
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-        Art(art,"logo",Modifier.height(35.dp).fillMaxWidth(.48f))
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).gtPanel(14).padding(horizontal=7.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
             Art(art,"title",Modifier.weight(1.05f).height(32.dp))
             Box(Modifier.padding(horizontal=5.dp).width(1.dp).height(25.dp).background(GtSteel.copy(alpha=.45f)))
@@ -98,13 +104,16 @@ private fun measure(m:Measurement?,decimals:Int=0):String = m?.value?.takeIf{it.
     String.format(Locale.ITALY,"%,.${decimals}f",it)
 } ?: "—"
 
-@Composable internal fun GtDashboard(art:GtArt,valid:Map<String,Measurement?>,canState:String,obdState:String,onStatus:()->Unit,onTile:()->Unit) {
+@Composable internal fun GtDashboard(art:GtArt,valid:Map<String,Measurement?>,canState:String,obdState:String,onStatus:()->Unit,onTile:()->Unit,modifier:Modifier=Modifier) {
     val rpm=valid["Giri motore"]
     val coolant=valid["Temperatura refrigerante"]
     val speed=valid["Velocità veicolo"]
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val w=maxWidth
-        Box(Modifier.fillMaxWidth().height(w*.55f).background(Brush.verticalGradient(listOf(GtBlack,Color(0xFF0E0E10),GtBlack)))) {
+    // The dashboard receives a bounded viewport after header, dock and system insets.
+    // Allocate the remaining height rather than scrolling or assuming a QS8 density.
+    Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().weight(.54f)) {
+        val w=minOf(maxWidth,maxHeight/.55f)
+        Box(Modifier.align(Alignment.Center).width(w).height(w*.55f).background(Brush.verticalGradient(listOf(GtBlack,Color(0xFF0E0E10),GtBlack)))) {
             Canvas(Modifier.matchParentSize()) {
                 val center=Offset(size.width*.5f,size.height*.52f)
                 drawLine(GtRed.copy(alpha=.12f),center,Offset(0f,size.height),22.dp.toPx())
@@ -133,10 +142,10 @@ private fun measure(m:Measurement?,decimals:Int=0):String = m?.value?.takeIf{it.
         Tile("odo","Chilometraggio","ODO totale","km"),
         Tile("speed","Velocità media","Velocità media","km/h")
     )
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.fillMaxWidth().weight(.46f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         tiles.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                row.forEach { tile -> GtTile(art,tile,valid[tile.key],Modifier.weight(1f),onTile) }
+            Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                row.forEach { tile -> GtTile(art,tile,valid[tile.key],Modifier.weight(1f).fillMaxHeight(),onTile) }
             }
         }
     }
@@ -147,26 +156,56 @@ private fun measure(m:Measurement?,decimals:Int=0):String = m?.value?.takeIf{it.
             drawCircle(GtAmber,2.dp.toPx(),Offset(size.width*.5f,size.height*.76f))
         }
         Column(Modifier.weight(1f)) {
-            Text("Stato veicolo",color=GtWhite,fontSize=17.sp,fontWeight=FontWeight.Bold)
-            Text("Diagnosi non verificata",color=GtAmber,fontSize=12.sp)
-            Text("CAN-BUS: "+canState+" • OBD-II: "+obdState,color=GtSteel,fontSize=10.sp)
+            Text("Stato veicolo",color=GtWhite,fontSize=17.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold)
+            Text("Diagnosi non verificata",color=GtAmber,fontSize=12.sp,lineHeight=14.sp)
+            Text("CAN-BUS: "+canState+" • OBD-II: "+obdState,color=GtSteel,fontSize=10.sp,lineHeight=12.sp)
         }
         GtGlyph("chevron",GtSteel,Modifier.size(20.dp))
     }
+    }
 }
 private data class Tile(val icon:String,val title:String,val key:String,val unit:String,val decimals:Int=0)
+// Measure actual glyphs (including font scale), not estimated character counts.
+private fun fitGtText(measurer:TextMeasurer,widthPx:Int,preferred:Float,minimum:Float,text:(Float)->AnnotatedString):Float {
+    var candidate=preferred.coerceAtLeast(minimum)
+    while(candidate>minimum) {
+        if(measurer.measure(text(candidate),style=TextStyle(letterSpacing=0.sp),maxLines=1,softWrap=false).size.width<=widthPx) return candidate
+        candidate=(candidate-.5f).coerceAtLeast(minimum)
+    }
+    return minimum
+}
 @Composable private fun GtTile(art:GtArt,tile:Tile,m:Measurement?,modifier:Modifier,onClick:()->Unit) {
-    BoxWithConstraints(modifier.heightIn(min=65.dp).gtPanel(11).clickable(role=Role.Button,onClick=onClick).padding(horizontal=5.dp,vertical=7.dp)) {
-        val small=maxWidth<105.dp
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-            Art(art,tile.icon,Modifier.size(if(small)24.dp else 33.dp))
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                Text(tile.title,color=GtWhite,fontSize=if(small)10.sp else 12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-                Text(measure(m,tile.decimals),color=if(m!=null)GtWhite else GtSteel,fontWeight=FontWeight.Bold,fontSize=if(small)16.sp else 21.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(tile.unit,color=GtSteel,fontSize=9.sp,maxLines=1)
-                if(tile.icon=="fuel") {
+    BoxWithConstraints(modifier.gtPanel(11).clickable(role=Role.Button,onClick=onClick)
+        .padding(horizontal=5.dp,vertical=4.dp)) {
+        val density=LocalDensity.current
+        val measurer=rememberTextMeasurer()
+        val iconSize=minOf(maxWidth.value*.24f,maxHeight.value*.68f,42f).coerceAtLeast(0f)
+        val textWidth=(maxWidth.value-iconSize-4f).coerceAtLeast(1f)
+        val widthPx=with(density){textWidth.dp.roundToPx()}
+        val usableHeight=maxHeight.value/density.fontScale.coerceAtLeast(.1f)
+        val reading=measure(m,tile.decimals)
+        val fuel=tile.icon=="fuel"
+        fun label(size:Float)=buildAnnotatedString {
+            withStyle(SpanStyle(fontSize=size.sp)) { append(tile.title) }
+        }
+        fun readingText(size:Float)=buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight=FontWeight.Bold,fontSize=size.sp)) { append(reading) }
+            append(" ")
+            withStyle(SpanStyle(fontWeight=FontWeight.Normal,fontSize=(size*.64f).coerceAtLeast(5f).sp,color=GtSteel)) { append(tile.unit) }
+        }
+        val titleSize=fitGtText(measurer,widthPx,minOf(14f,usableHeight*.32f),5f,::label)
+        val valueSize=fitGtText(measurer,widthPx,minOf(24f,usableHeight*(if(fuel).42f else .50f)),6f,::readingText)
+        Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            Art(art,tile.icon,Modifier.size(iconSize.dp))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
+                Text(label(titleSize),color=GtWhite,style=TextStyle(letterSpacing=0.sp,lineHeight=(titleSize*1.12f).sp),
+                    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
+                Text(readingText(valueSize),color=if(m!=null)GtWhite else GtSteel,style=TextStyle(letterSpacing=0.sp,lineHeight=(valueSize*1.12f).sp),
+                    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
+                if(fuel) {
                     Row(horizontalArrangement=Arrangement.spacedBy(2.dp)) {
-                        repeat(8){ i->Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(1.dp)).background(if(m?.value?.let{it>=((i+1)*12.5)}==true)GtRed else Color(0xFF434346))) }
+                        repeat(8){ i->Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(1.dp))
+                            .background(if(m?.value?.let{it>=((i+1)*12.5)}==true)GtRed else Color(0xFF434346))) }
                     }
                 }
             }
@@ -174,7 +213,8 @@ private data class Tile(val icon:String,val title:String,val key:String,val unit
     }
 }
 @Composable private fun GtGauge(m:Measurement?,min:Double,max:Double,temp:Boolean,modifier:Modifier) {
-    Box(modifier,contentAlignment=Alignment.Center) {
+    BoxWithConstraints(modifier,contentAlignment=Alignment.Center) {
+        val gaugeWidth=maxWidth.value
         Canvas(Modifier.matchParentSize()) {
             val s=size.minDimension
             val c=Offset(size.width/2,size.height/2)
@@ -212,11 +252,11 @@ private data class Tile(val icon:String,val title:String,val key:String,val unit
                 drawLine(GtRed,Offset(c.x+(cos(angle)*inner).toFloat(),c.y+(sin(angle)*inner).toFloat()),Offset(c.x+(cos(angle)*outer).toFloat(),c.y+(sin(angle)*outer).toFloat()),sw,StrokeCap.Round)
             }
         }
-        Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.offset(y=if(temp)11.dp else 8.dp)) {
-            Text(measure(m),fontSize=23.sp,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,color=GtWhite,maxLines=1)
-            Text(if(temp)"°C" else "RPM",color=GtSteel,fontSize=11.sp)
+        Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.offset(y=(gaugeWidth*(if(temp).08f else .06f)).dp)) {
+            Text(measure(m),fontSize=(gaugeWidth*.18f).coerceIn(9f,23f).sp,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,color=GtWhite,maxLines=1)
+            Text(if(temp)"°C" else "RPM",color=GtSteel,fontSize=(gaugeWidth*.085f).coerceIn(6f,11f).sp)
         }
-        if(!temp)Text("×1000",Modifier.align(Alignment.BottomCenter).padding(bottom=12.dp),color=GtSteel,fontSize=9.sp)
+        if(!temp)Text("×1000",Modifier.align(Alignment.BottomCenter).padding(bottom=(gaugeWidth*.09f).dp),color=GtSteel,fontSize=(gaugeWidth*.07f).coerceIn(5f,9f).sp)
     }
 }
 @Composable internal fun GtDock(page:Int,onPage:(Int)->Unit) {
