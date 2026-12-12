@@ -79,10 +79,13 @@ class MainActivity : ComponentActivity() {
         }
         MaterialTheme(colorScheme=darkColorScheme(primary=Red,background=Night,surface=Color(0xFF141416),onSurface=Color.White)) {
             Column(Modifier.fillMaxSize().background(Night).statusBarsPadding().navigationBarsPadding()) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=8.dp, vertical=4.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                val detailScroll=rememberScrollState()
+                val body=Modifier.weight(1f).fillMaxWidth()
+                // Only detail pages scroll; the dashboard occupies the viewport above the dock.
+                Column(body.then(if(page==0) Modifier else Modifier.verticalScroll(detailScroll)).padding(horizontal=8.dp, vertical=4.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     GtHeader(art, onSettings={page=5})
                     if(page==0) {
-                        GtDashboard(art, valid, canState, obdState, onStatus={page=3}, onTile={page=2})
+                        GtDashboard(art, valid, canState, obdState, onStatus={page=3}, onTile={page=2}, modifier=Modifier.weight(1f))
                     } else if(page==1) {
                         Panel {
                             Text("◇  CAN-BUS QS8",fontSize=24.sp,fontWeight=FontWeight.Bold)
