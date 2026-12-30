@@ -35,11 +35,11 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
-private val Night = Color(0xFF08090A)
-private val Red = Color(0xFFFF1633)
-private val Steel = Color(0xFFB7B9BE)
-private val Green = Color(0xFF57E783)
-private val Amber = Color(0xFFFFC45B)
+private val Night = Color(GtPalette.NIGHT)
+private val Red = Color(GtPalette.ALERT)
+private val Steel = Color(GtPalette.SECONDARY)
+private val Green = Color(GtPalette.GREEN)
+private val Amber = Color(GtPalette.AMBER)
 private val extra = listOf("ODO totale","Trip A","Trip B","Consumo istantaneo","Consumo medio","Autonomia","Temperatura esterna","Porte","Fari","Climatizzazione","Comandi al volante","DTC")
 class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
             val report = "DriveCAN "+BuildConfig.VERSION_NAME+"\nCAN NWD G5: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Esporta report"))
         }
-        MaterialTheme(colorScheme=darkColorScheme(primary=Red,background=Night,surface=Color(0xFF141416),onSurface=Color.White)) {
+        DriveCanTheme {
             Column(Modifier.fillMaxSize().background(Night).statusBarsPadding().navigationBarsPadding()) {
                 val detailScroll=rememberScrollState()
                 val body=Modifier.weight(1f).fillMaxWidth()
@@ -108,19 +108,19 @@ class MainActivity : ComponentActivity() {
                                     DoorState.CLOSED -> "Chiusa"
                                     DoorState.UNKNOWN -> "Non disponibile"
                                 }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-                                    Text(door.label, Modifier.weight(1f))
-                                    Text(label, color=if(currentState == DoorState.OPEN) Red else Steel)
+                                Row(Modifier.fillMaxWidth().padding(vertical=6.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                    Text(door.label, Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Medium)
+                                    Text(label, color=if(currentState == DoorState.OPEN) Red else Steel,fontSize=16.sp)
                                 }
                             }
-                            Text("Supporto, provenienza e freschezza non verificati.",color=Steel,fontSize=12.sp)
+                            Text("Supporto, provenienza e freschezza non verificati.",color=Steel,fontSize=16.sp)
                             if (externalDoors.connection == DoorConnection.UNVERIFIED)
-                                Text("Adattatore OBD: nessun PID portiere validato.",color=Steel,fontSize=12.sp)
+                                Text("Adattatore OBD: nessun PID portiere validato.",color=Steel,fontSize=16.sp)
                         }
                         Panel {
                             Text("▱  OBD-II",fontSize=24.sp,fontWeight=FontWeight.Bold)
                             Text(obdState,color=Steel)
-                            Text(state,color=Steel,fontSize=13.sp)
+                            Text(state,color=Steel,fontSize=16.sp)
                             if(enabled) {
                                 if(!allowed) Button(onClick={permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}) { Text("Autorizza Bluetooth") }
                                 else {
@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
                                     devices.forEach { d ->
                                         Row(Modifier.fillMaxWidth().clickable(enabled=!busy){selected=d},verticalAlignment=Alignment.CenterVertically) {
                                             RadioButton(selected=selected==d,onClick={selected=d},enabled=!busy)
-                                            Text(d.name?:"Dispositivo Bluetooth")
+                                            Text(d.name?:"Dispositivo Bluetooth",fontSize=18.sp,modifier=Modifier.weight(1f))
                                         }
                                     }
                                     Button(enabled=selected!=null&&!busy,onClick={
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
                         }
                     } else if(page==2) {
                         Panel {
-                            Text("PARAMETRI VEICOLO",color=Red,fontWeight=FontWeight.Bold)
+                            Text("PARAMETRI VEICOLO",color=Red,fontWeight=FontWeight.Bold,fontSize=22.sp)
                             (ObdProtocol.supported.map{it.key}+extra).distinct().forEach { key -> ValueRow(key,valid[key],samples.values.any{it.key==key}) }
                         }
                     } else if(page==3) {
@@ -203,18 +203,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 @Composable private fun Status(name:String,state:String,color:Color) {
-    Column(horizontalAlignment=Alignment.CenterHorizontally) { Text(name,fontSize=13.sp,fontWeight=FontWeight.Bold);Text(state,color=color,fontSize=11.sp) }
+    Column(horizontalAlignment=Alignment.CenterHorizontally) { Text(name,fontSize=16.sp,fontWeight=FontWeight.Bold);Text(state,color=color,fontSize=14.sp) }
 }
 @Composable private fun Panel(onClick:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     val shape=RoundedCornerShape(18.dp)
-    val modifier=Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF242426),Color(0xFF0D0D0E))),shape).border(1.dp,Brush.verticalGradient(listOf(Color(0xFF777981),Red.copy(alpha=.65f))),shape)
+    val modifier=Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(GtPalette.PANEL_TOP),Color(GtPalette.PANEL_BOTTOM))),shape).border(1.dp,Brush.verticalGradient(listOf(Color(0xFF777981),Red.copy(alpha=.65f))),shape)
     Column(if(onClick!=null)modifier.clickable(onClick=onClick).padding(14.dp) else modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)
 }
 @Composable private fun ValueRow(key:String,m:Measurement?,had:Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(key,fontWeight=FontWeight.Medium)
-            Text(if(m!=null) (if(m.origin==Origin.QS8_DECODER||m.origin==Origin.CAN_PASSIVE)"CAN-BUS" else "OBD-II")+" • Reale" else if(had)"Non aggiornato" else "Non disponibile",fontSize=11.sp,color=if(m!=null)Green else Steel)
+            Text(if(m!=null) (if(m.origin==Origin.QS8_DECODER||m.origin==Origin.CAN_PASSIVE)"CAN-BUS" else "OBD-II")+" • Reale" else if(had)"Non aggiornato" else "Non disponibile",fontSize=14.sp,color=if(m!=null)Green else Steel)
         }
         Text(m?.let{"%.1f %s".format(it.value,it.unit)}?:"—",fontWeight=FontWeight.Bold)
     }
