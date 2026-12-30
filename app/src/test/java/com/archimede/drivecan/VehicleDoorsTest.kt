@@ -4,10 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VehicleDoorsTest {
-    // Synthetic format ONLY: [6E, payload length 1, 03, status].
-    // Neither length byte nor absence of checksum is asserted for real NWD frames.
-    private val fixtureVerifier = DoorFrameVerifier { it.size == 4 && it[1] == 1.toByte() }
-    private fun fixture(status: Int) = byteArrayOf(0x6e, 1, 3, status.toByte())
+    // Synthetic format ONLY: [6E, 03, synthetic marker 1, status].
+    // Neither the marker nor absence of checksum is asserted for real NWD frames.
+    private val fixtureVerifier = DoorFrameVerifier { it.size == 4 && it[2] == 1.toByte() }
+    private fun fixture(status: Int) = byteArrayOf(0x6e, 3, 1, status.toByte())
     private fun bits(status: Int) = requireNotNull(NormalizedDoorBits.parse(fixture(status), fixtureVerifier))
     private fun session(supported: Set<VehicleDoor> = VehicleDoor.entries.toSet(), id: String = "fixture-session") =
         DoorSession(DoorSource.NWD_G5_OEM, id, supported.associateWith { DoorSupport.SUPPORTED })
@@ -28,9 +28,10 @@ class VehicleDoorsTest {
     }
 
     @Test fun malformedTruncatedWrongTypeWrongHeaderLengthAndVerifierRefusal() {
-        listOf(byteArrayOf(), byteArrayOf(0x6e, 1, 3), byteArrayOf(0x6d, 1, 3, 0),
-            byteArrayOf(0x6e, 1, 4, 0), byteArrayOf(0x6e, 2, 3, 0),
-            byteArrayOf(0x6e, 1, 3, 0, 0), ByteArray(65)).forEach {
+        listOf(byteArrayOf(), byteArrayOf(0x6e, 3, 1), byteArrayOf(0x6d, 3, 1, 0),
+            byteArrayOf(0x6e, 4, 1, 0), byteArrayOf(0x6e, 3, 2, 0),
+            byteArrayOf(0x6e, 1, 3, 0), // obsolete synthetic index-2 type must fail
+            byteArrayOf(0x6e, 3, 1, 0, 0), ByteArray(65)).forEach {
             assertNull(NormalizedDoorBits.parse(it, fixtureVerifier))
         }
         assertNull(NormalizedDoorBits.parse(fixture(0x80), DoorFrameVerifier { false }))

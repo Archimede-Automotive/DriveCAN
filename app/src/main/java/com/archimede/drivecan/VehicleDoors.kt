@@ -99,13 +99,13 @@ internal class NormalizedDoorBits private constructor(private val status: Int) {
         if (status and (1 shl door.normalizedBit) != 0) DoorState.OPEN else DoorState.CLOSED
 
     companion object {
-        // Defensive bound, not a claimed OEM frame size. Type at index 2 is provisional.
+        // Defensive bound, not a claimed OEM frame size. Static CanAppRemoteManager evidence: type at index 1. Complete framing remains unverified.
         private const val MAX_FRAME_BYTES = 64
         fun parse(frame: ByteArray, verifier: DoorFrameVerifier): NormalizedDoorBits? {
             if (frame.size !in 4..MAX_FRAME_BYTES) return null
             val copy = frame.copyOf()
             if ((copy[0].toInt() and 0xff) != 0x6e ||
-                (copy[2].toInt() and 0xff) != 0x03) return null
+                (copy[1].toInt() and 0xff) != 0x03) return null
             val valid = try { verifier.acceptsCompleteFrame(copy.copyOf()) } catch (_: Exception) { false }
             if (!valid) return null
             return NormalizedDoorBits(copy[3].toInt() and 0xff)
