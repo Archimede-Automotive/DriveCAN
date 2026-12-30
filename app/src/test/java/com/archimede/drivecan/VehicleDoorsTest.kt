@@ -4,10 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VehicleDoorsTest {
-    // Synthetic format ONLY: [6E, payload length 1, 03, status].
-    // Neither length byte nor absence of checksum is asserted for real NWD frames.
-    private val fixtureVerifier = DoorFrameVerifier { it.size == 4 && it[1] == 1.toByte() }
-    private fun fixture(status: Int) = byteArrayOf(0x6e, 1, 3, status.toByte())
+    // Synthetic format ONLY: [6E, 03, synthetic marker 1, status].
+    // Neither the marker nor absence of checksum is asserted for real NWD frames.
+    private val fixtureVerifier = DoorFrameVerifier { it.size == 4 && it[2] == 1.toByte() }
+    private fun fixture(status: Int) = byteArrayOf(0x6e, 3, 1, status.toByte())
     private fun bits(status: Int) = requireNotNull(NormalizedDoorBits.parse(fixture(status), fixtureVerifier))
     private fun session(supported: Set<VehicleDoor> = VehicleDoor.entries.toSet(), id: String = "fixture-session") =
         DoorSession(DoorSource.NWD_G5_OEM, id, supported.associateWith { DoorSupport.SUPPORTED })
@@ -28,9 +28,10 @@ class VehicleDoorsTest {
     }
 
     @Test fun malformedTruncatedWrongTypeWrongHeaderLengthAndVerifierRefusal() {
-        listOf(byteArrayOf(), byteArrayOf(0x6e, 1, 3), byteArrayOf(0x6d, 1, 3, 0),
-            byteArrayOf(0x6e, 1, 4, 0), byteArrayOf(0x6e, 2, 3, 0),
-            byteArrayOf(0x6e, 1, 3, 0, 0), ByteArray(65)).forEach {
+        listOf(byteArrayOf(), byteArrayOf(0x6e, 3, 1), byteArrayOf(0x6d, 3, 1, 0),
+            byteArrayOf(0x6e, 4, 1, 0), byteArrayOf(0x6e, 3, 2, 0),
+            byteArrayOf(0x6e, 1, 3, 0), // obsolete synthetic index-2 type must fail
+            byteArrayOf(0x6e, 3, 1, 0, 0), ByteArray(65)).forEach {
             assertNull(NormalizedDoorBits.parse(it, fixtureVerifier))
         }
         assertNull(NormalizedDoorBits.parse(fixture(0x80), DoorFrameVerifier { false }))
@@ -44,7 +45,7 @@ class VehicleDoorsTest {
             assertTrue(snapshot.observations.values.all { o -> o.state == DoorState.UNKNOWN &&
                 o.support == DoorSupport.UNKNOWN && o.source == DoorSource.NONE })
         }
-        assertEquals(DoorAvailability.DISABLED, NwdG5DoorProvider().snapshot(1000).availability)
+        assertEquals(DoorConnection.DISABLED, NwdG5DoorProvider().snapshot(1000).connection)
     }
 
     @Test fun initialAndResetZeroAreUnknownButIndependentlyConfirmedCloseIsAllowed() {
@@ -90,7 +91,10 @@ class VehicleDoorsTest {
         assertFalse(s.accept(bits(0), 1001, 5000, true))
         assertEquals(sequence, s.snapshot(1001).sequence)
         assertEquals(DoorState.OPEN, s.snapshot(4500).stateAt(VehicleDoor.FRONT_LEFT, 4500))
-        assertEquals(DoorAvailability.STALE, s.snapshot(4501).availability)
+        assertEquals(DoorConnection.CONNECTED, s.snapshot(4501).connection)
+        assertEquals(DoorValidity.LAST_KNOWN, s.snapshot(4501).validityAt(VehicleDoor.FRONT_LEFT, 4501))
+        assertEquals(DoorState.OPEN, s.snapshot(4501).observations.getValue(VehicleDoor.FRONT_LEFT).state)
+        assertEquals(s.snapshot(1000), s.snapshot(4501))
         assertEquals(DoorState.UNKNOWN, s.snapshot(4501).stateAt(VehicleDoor.FRONT_LEFT, 4501))
         assertEquals(1000L, s.snapshot(4501).observations.getValue(VehicleDoor.FRONT_LEFT).observedElapsedMs)
         assertEquals(DoorState.UNKNOWN, s.snapshot(999).stateAt(VehicleDoor.FRONT_LEFT, 999))
@@ -104,10 +108,67 @@ class VehicleDoorsTest {
         assertEquals(DoorState.UNKNOWN, s.snapshot(101).stateAt(VehicleDoor.FRONT_LEFT, 101))
         s.disconnect()
         assertFalse(s.accept(bits(128), 102, 102, true))
-        assertEquals(DoorAvailability.DISCONNECTED, s.snapshot(102).availability)
+        assertEquals(DoorConnection.DISCONNECTED, s.snapshot(102).connection)
         assertNull(s.snapshot(102).sessionId)
         val next = session(id = "new-fixture")
         assertEquals("new-fixture", next.snapshot(103).sessionId)
         assertEquals(DoorState.UNKNOWN, next.snapshot(103).stateAt(VehicleDoor.FRONT_LEFT, 103))
+    }
+    @Test fun changeOnlyVerifiedContinuityRetainsObservationWithoutFakeRefresh() {
+        val s = DoorSession(DoorSource.NWD_G5_OEM, "synthetic-event-session",
+            mapOf(VehicleDoor.HATCH to DoorSupport.SUPPORTED), DoorCadence.EVENT_ON_CHANGE,
+            DoorContinuity.VERIFIED)
+        assertEquals(DoorState.UNKNOWN, s.snapshot(1000).stateAt(VehicleDoor.HATCH, 1000))
+        assertTrue(s.accept(bits(8), 1000, 1000, true))
+        val first = s.snapshot(1000)
+        val later = s.snapshot(90000)
+        assertEquals(first, later)
+        assertEquals(DoorState.OPEN, later.stateAt(VehicleDoor.HATCH, 90000))
+        assertEquals(DoorValidity.CURRENT, later.validityAt(VehicleDoor.HATCH, 90000))
+        assertEquals(1000L, later.observations.getValue(VehicleDoor.HATCH).observedElapsedMs)
+        assertEquals(DoorState.UNKNOWN, later.stateAt(VehicleDoor.HOOD, 90000))
+        s.disconnect()
+        assertEquals(DoorState.UNKNOWN, s.snapshot(90001).stateAt(VehicleDoor.HATCH, 90001))
+        assertEquals(DoorConnection.DISCONNECTED, s.snapshot(90001).connection)
+    }
+
+    @Test fun unverifiedEventContinuityAndPeriodicSourceUseConservativeAge() {
+        for (cadence in DoorCadence.entries) {
+            val s = DoorSession(DoorSource.NWD_G5_OEM, "synthetic", mapOf(VehicleDoor.HATCH to
+                DoorSupport.SUPPORTED), cadence, DoorContinuity.UNVERIFIED)
+            assertTrue(s.accept(bits(8), 1000, 1000, true))
+            assertEquals(DoorState.OPEN, s.snapshot(4500).stateAt(VehicleDoor.HATCH, 4500))
+            assertEquals(DoorState.UNKNOWN, s.snapshot(4501).stateAt(VehicleDoor.HATCH, 4501))
+            assertEquals(DoorConnection.CONNECTED, s.snapshot(4501).connection)
+        }
+        val s = DoorSession(DoorSource.NWD_G5_OEM, "synthetic-periodic",
+            mapOf(VehicleDoor.HATCH to DoorSupport.SUPPORTED), DoorCadence.PERIODIC, DoorContinuity.VERIFIED)
+        assertTrue(s.accept(bits(8), 1000, 1000, true))
+        assertEquals(DoorValidity.LAST_KNOWN, s.snapshot(4501).validityAt(VehicleDoor.HATCH, 4501))
+    }
+
+    @Test fun unconfirmedResetRevokesContinuityAndCannotReuseOldObservation() {
+        val s = DoorSession(DoorSource.NWD_G5_OEM, "synthetic-reset",
+            mapOf(VehicleDoor.HATCH to DoorSupport.SUPPORTED), DoorCadence.EVENT_ON_CHANGE,
+            DoorContinuity.VERIFIED)
+        assertTrue(s.accept(bits(8), 1000, 1000, true))
+        assertFalse(s.accept(bits(0), 2000, 2000, false))
+        assertEquals(DoorContinuity.UNVERIFIED, s.snapshot(2000).continuity)
+        assertEquals(DoorValidity.UNKNOWN, s.snapshot(2000).validityAt(VehicleDoor.HATCH, 2000))
+        assertFalse(s.accept(bits(8), 1999, 2000, true))
+        assertTrue(s.accept(bits(0), 2001, 2001, true))
+        assertEquals(DoorValidity.LAST_KNOWN, s.snapshot(5502).validityAt(VehicleDoor.HATCH, 5502))
+    }
+
+    @Test fun ipcWatchdogDoesNotCertifySourceOrRefreshSample() {
+        val s = session(setOf(VehicleDoor.HATCH))
+        assertTrue(s.accept(bits(8), 1000, 1000, true))
+        assertTrue(isDoorIpcLive(8000, 8000))
+        assertEquals(DoorConnection.CONNECTED, s.snapshot(8000).connection)
+        assertEquals(DoorValidity.LAST_KNOWN, s.snapshot(8000).validityAt(VehicleDoor.HATCH, 8000))
+        assertFalse(isDoorIpcLive(null, 8000))
+        assertFalse(isDoorIpcLive(8001, 8000))
+        assertTrue(isDoorIpcLive(4500, 8000))
+        assertFalse(isDoorIpcLive(4499, 8000))
     }
 }

@@ -1,5 +1,7 @@
 # DriveCAN → DriveHome door state v1 (2026-12-30)
 
+**Historical v1 (released 0.2.4). Superseded by [v2](DRIVECAN_DOOR_STATUS_V2.md); no v1 endpoint was published. Correction 30/12/2026: CanAppRemoteManager evidence says type 0x03 at index 1, not index 2; historical synthetic fixture below is obsolete, no production framing proven.**
+
 Status: implemented offline model, parser and lifecycle scaffolding, **not an exposed IPC API and not OEM integration**. Coordinates with [DriveHome V6 proposal](https://github.com/Archimede-Automotive/DriveHome/blob/a1c014185fc2d96b3507735798113eb520b803d5/docs/integration/drivecan-door-status-v1.md) and [DriveHub static evidence](https://github.com/Archimede-Automotive/DriveHub/commit/e081a1c0b6c76bdcbaa748d22966ab31661334a5).
 
 ## Contract semantics
