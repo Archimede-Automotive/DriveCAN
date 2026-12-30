@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         val elapsed = android.os.SystemClock.elapsedRealtime()
         val doorSnapshot = nwdDoorProvider.snapshot(elapsed)
         val externalDoors = externalDoorProvider.snapshot(elapsed)
-        val canState = if (doorSnapshot.availability == DoorAvailability.DISABLED)
+        val canState = if (doorSnapshot.connection == DoorConnection.DISABLED)
             "Disattivato • accesso OEM non validato" else "Non verificato"
         val obdState = if (!enabled) "Disattivato" else if (busy) "Verifica in corso" else if (samples.isNotEmpty()) "Sessione chiusa" else "Assente"
         val exportReport = {
@@ -102,19 +102,19 @@ class MainActivity : ComponentActivity() {
                             Text("Parametri ricevuti: 0  •  Latenza: —",color=Steel)
                             Text("Portiere • contratto v" + doorSnapshot.version, color=Steel)
                             VehicleDoor.entries.forEach { door ->
-                                val observation = doorSnapshot.observations.getValue(door)
-                                val label = when(observation.state) {
+                                val currentState = doorSnapshot.stateAt(door, elapsed)
+                                val label = when(currentState) {
                                     DoorState.OPEN -> "Aperta"
                                     DoorState.CLOSED -> "Chiusa"
                                     DoorState.UNKNOWN -> "Non disponibile"
                                 }
                                 Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                                     Text(door.label, Modifier.weight(1f))
-                                    Text(label, color=if(observation.state == DoorState.OPEN) Red else Steel)
+                                    Text(label, color=if(currentState == DoorState.OPEN) Red else Steel)
                                 }
                             }
                             Text("Supporto, provenienza e freschezza non verificati.",color=Steel,fontSize=12.sp)
-                            if (externalDoors.availability == DoorAvailability.UNVERIFIED)
+                            if (externalDoors.connection == DoorConnection.UNVERIFIED)
                                 Text("Adattatore OBD: nessun PID portiere validato.",color=Steel,fontSize=12.sp)
                         }
                         Panel {
