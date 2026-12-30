@@ -61,7 +61,11 @@ class MainActivity : ComponentActivity() {
         var state by remember { mutableStateOf("Assente") }
         var busy by remember { mutableStateOf(false) }
         var enabled by remember { mutableStateOf(true) }
-        var canEnabled by remember { mutableStateOf(true) }
+        val nwdDoorProvider = remember { NwdG5DoorProvider() }
+        val externalDoorProvider = remember { ExternalObdDoorProvider() }
+        DisposableEffect(nwdDoorProvider, externalDoorProvider) {
+            onDispose { nwdDoorProvider.disconnect(); externalDoorProvider.disconnect() }
+        }
         var preferCan by remember { mutableStateOf(true) }
         var selected by remember { mutableStateOf<BluetoothDevice?>(null) }
         var refresh by remember { mutableIntStateOf(0) }
@@ -71,10 +75,14 @@ class MainActivity : ComponentActivity() {
         val devices = remember(allowed, refresh) { if (allowed) obd.paired() else emptyList() }
         LaunchedEffect(Unit) { while(true) { now=System.currentTimeMillis(); delay(1000) } }
         val valid = samples.values.groupBy { it.key }.mapValues { Fusion.choose(it.value,now,preferCan) }
-        val canState = if (canEnabled) "Non verificato" else "Disattivato"
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        val doorSnapshot = nwdDoorProvider.snapshot(elapsed)
+        val externalDoors = externalDoorProvider.snapshot(elapsed)
+        val canState = if (doorSnapshot.availability == DoorAvailability.DISABLED)
+            "Disattivato • accesso OEM non validato" else "Non verificato"
         val obdState = if (!enabled) "Disattivato" else if (busy) "Verifica in corso" else if (samples.isNotEmpty()) "Sessione chiusa" else "Assente"
         val exportReport = {
-            val report = "DriveCAN "+BuildConfig.VERSION_NAME+"\nCAN QS8: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
+            val report = "DriveCAN "+BuildConfig.VERSION_NAME+"\nCAN NWD G5: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Esporta report"))
         }
         MaterialTheme(colorScheme=darkColorScheme(primary=Red,background=Night,surface=Color(0xFF141416),onSurface=Color.White)) {
@@ -88,10 +96,26 @@ class MainActivity : ComponentActivity() {
                         GtDashboard(art, valid, canState, obdState, onStatus={page=3}, onTile={page=2}, modifier=Modifier.weight(1f))
                     } else if(page==1) {
                         Panel {
-                            Text("◇  CAN-BUS QS8",fontSize=24.sp,fontWeight=FontWeight.Bold)
+                            Text("◇  CAN-BUS NWD G5",fontSize=24.sp,fontWeight=FontWeight.Bold)
                             Text(canState,color=Amber,fontWeight=FontWeight.Bold)
-                            Text("Decoder autoradio QS8 • interfaccia proprietaria non ancora validata",color=Steel)
+                            Text("Provider sperimentale • nessuna sottoscrizione OEM attiva",color=Steel)
                             Text("Parametri ricevuti: 0  •  Latenza: —",color=Steel)
+                            Text("Portiere • contratto v" + doorSnapshot.version, color=Steel)
+                            VehicleDoor.entries.forEach { door ->
+                                val observation = doorSnapshot.observations.getValue(door)
+                                val label = when(observation.state) {
+                                    DoorState.OPEN -> "Aperta"
+                                    DoorState.CLOSED -> "Chiusa"
+                                    DoorState.UNKNOWN -> "Non disponibile"
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                                    Text(door.label, Modifier.weight(1f))
+                                    Text(label, color=if(observation.state == DoorState.OPEN) Red else Steel)
+                                }
+                            }
+                            Text("Supporto, provenienza e freschezza non verificati.",color=Steel,fontSize=12.sp)
+                            if (externalDoors.availability == DoorAvailability.UNVERIFIED)
+                                Text("Adattatore OBD: nessun PID portiere validato.",color=Steel,fontSize=12.sp)
                         }
                         Panel {
                             Text("▱  OBD-II",fontSize=24.sp,fontWeight=FontWeight.Bold)
@@ -133,7 +157,7 @@ class MainActivity : ComponentActivity() {
                     } else if(page==3) {
                         Panel {
                             Text("Diagnostica",fontSize=24.sp,fontWeight=FontWeight.Bold)
-                            Text("CAN-BUS QS8: "+canState,color=Amber)
+                            Text("CAN-BUS NWD G5: "+canState,color=Amber)
                             Text("OBD-II: "+obdState)
                             Text(state,color=Steel)
                             Text("Campioni ricevuti: "+samples.size)
@@ -146,7 +170,7 @@ class MainActivity : ComponentActivity() {
                         Panel {
                             Text("Ford Fiesta",fontSize=26.sp,fontWeight=FontWeight.Bold)
                             Text("Generazione e motore da identificare",color=Steel)
-                            Text("OSSURET QS8 • schermo verticale")
+                            Text("OSSURET NWD G5 • schermo verticale")
                             Text("Non rimuovere il display Ford prima della verifica delle sue funzioni.",color=Amber)
                         }
                     } else if(page==6) {
@@ -162,14 +186,14 @@ class MainActivity : ComponentActivity() {
                     } else {
                         Panel {
                             Text("Impostazioni",fontSize=24.sp,fontWeight=FontWeight.Bold)
-                            Row(verticalAlignment=Alignment.CenterVertically) { Text("CAN-BUS QS8",Modifier.weight(1f)); Switch(checked=canEnabled,onCheckedChange={canEnabled=it}) }
+                            Row(verticalAlignment=Alignment.CenterVertically) { Text("CAN-BUS NWD G5 sperimentale",Modifier.weight(1f)); Switch(checked=false,onCheckedChange=null,enabled=false) }
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("OBD-II facoltativo",Modifier.weight(1f)); Switch(checked=enabled,enabled=!busy,onCheckedChange={enabled=it;if(!it){obd.disconnect();samples=emptyMap();state="Disattivato"}}) }
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("Preferisci CAN-BUS",Modifier.weight(1f)); Switch(checked=preferCan,onCheckedChange={preferCan=it}) }
                             Text("Solo lettura • Offline • v"+BuildConfig.VERSION_NAME,color=Steel)
                             OutlinedButton(onClick={page=1}) { Text("Sorgenti e adattatori") }
                             OutlinedButton(onClick={page=4}) { Text("Profilo veicolo") }
                             OutlinedButton(onClick=exportReport) { Text("Esporta report") }
-                            Text("Il decoder QS8 non ha ancora un driver verificato.",color=Amber)
+                            Text("Il provider NWD G5 resta disabilitato fino alla verifica di accesso OEM autorizzato.",color=Amber)
                         }
                     }
                 }

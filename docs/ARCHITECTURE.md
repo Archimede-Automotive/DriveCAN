@@ -20,3 +20,6 @@
 
 ## Ecosystem audit
 DriveHome and DriveLink use native Kotlin and Jetpack Compose, Android SDK 35, Java 17 and Gradle 8.9 CI. DriveRoad has a separate Android adapter and backend. DriveNav has Android Actions and extensive design/context documentation. DriveWave is much less developed. Signing keys vary between apps: no assumption of shared signer.
+
+## Door status foundation — 2026-12-30
+See [DriveCAN → DriveHome v1](DRIVECAN_DOOR_STATUS_V1.md). The disabled NWD G5 provider and independent external OBD provider share a read-only door snapshot boundary; existing Mode 01 transport and GT dashboard remain unchanged. No exported service or OEM IPC has been enabled.
