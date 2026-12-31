@@ -40,11 +40,11 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.*
 
-private val GtRed=Color(0xFFFF1633)
-private val GtSteel=Color(0xFFB7B9BE)
-private val GtAmber=Color(0xFFFFC45B)
-private val GtWhite=Color(0xFFF1F1F4)
-private val GtBlack=Color(0xFF08090A)
+private val GtRed=Color(GtPalette.ACCENT)
+private val GtSteel=Color(GtPalette.SECONDARY)
+private val GtAmber=Color(GtPalette.AMBER)
+private val GtWhite=Color(GtPalette.TEXT)
+private val GtBlack=Color(GtPalette.NIGHT)
 
 /** Exact approved original. Crop ONLY decorative artwork; never render example readings or status. */
 internal class GtArt(private val images: Map<String,ImageBitmap>) {
@@ -80,7 +80,7 @@ internal class GtArt(private val images: Map<String,ImageBitmap>) {
 }
 private fun Modifier.gtPanel(radius:Int=12,selected:Boolean=false,accent:Color=GtRed):Modifier {
     val shape=RoundedCornerShape(radius.dp)
-    return this.clip(shape).background(Brush.verticalGradient(if(selected) listOf(Color(0xFFB30D24),Color(0xFF47040D),Color(0xFF100104)) else listOf(Color(0xFF262627),Color(0xFF141415),Color(0xFF080809))))
+    return this.clip(shape).background(Brush.verticalGradient(if(selected) listOf(Color(GtPalette.SELECTED_TOP),Color(0xFF47040D),Color(0xFF100104)) else listOf(Color(GtPalette.TILE_TOP),Color(0xFF141415),Color(GtPalette.NIGHT))))
         .drawBehind {
             val step=4.dp.toPx()
             var x=-size.height
@@ -93,8 +93,8 @@ private fun Modifier.gtPanel(radius:Int=12,selected:Boolean=false,accent:Color=G
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).gtPanel(14).padding(horizontal=7.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
             Art(art,"title",Modifier.weight(1.05f).height(32.dp))
             Box(Modifier.padding(horizontal=5.dp).width(1.dp).height(25.dp).background(GtSteel.copy(alpha=.45f)))
-            Text("Dati veicolo • OBD / CAN",Modifier.weight(1f),fontSize=11.sp,color=GtWhite,maxLines=2)
-            Box(Modifier.size(44.dp).clickable(role=Role.Button,onClick=onSettings),contentAlignment=Alignment.Center) {
+            Text("Dati veicolo • OBD / CAN",Modifier.weight(1f),fontSize=16.sp,color=GtWhite,maxLines=2)
+            Box(Modifier.size(48.dp).clickable(role=Role.Button,onClick=onSettings),contentAlignment=Alignment.Center) {
                 GtGlyph("gear",GtSteel,Modifier.size(26.dp))
             }
         }
@@ -126,7 +126,7 @@ private fun measure(m:Measurement?,decimals:Int=0):String = m?.value?.takeIf{it.
             GtGauge(coolant,50.0,130.0,true,Modifier.align(Alignment.TopEnd).padding(top=w*.04f).width(w*.355f).aspectRatio(1f))
             Column(Modifier.align(Alignment.TopCenter).padding(top=w*.035f),horizontalAlignment=Alignment.CenterHorizontally) {
                 Text(measure(speed),fontSize=(w.value*.14f).coerceIn(34f,76f).sp,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,color=GtWhite,maxLines=1)
-                Text("km/h",fontSize=(w.value*.034f).coerceIn(12f,19f).sp,fontWeight=FontWeight.Bold,fontStyle=FontStyle.Italic,color=GtWhite)
+                Text("km/h",fontSize=(w.value*.034f).coerceIn(14f,22f).sp,fontWeight=FontWeight.Bold,fontStyle=FontStyle.Italic,color=GtWhite)
             }
             Art(art,"car",Modifier.align(Alignment.BottomCenter).width(w*.34f).height(w*.27f))
         }
@@ -157,8 +157,8 @@ private fun measure(m:Measurement?,decimals:Int=0):String = m?.value?.takeIf{it.
         }
         Column(Modifier.weight(1f)) {
             Text("Stato veicolo",color=GtWhite,fontSize=17.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold)
-            Text("Diagnosi non verificata",color=GtAmber,fontSize=12.sp,lineHeight=14.sp)
-            Text("CAN-BUS: "+canState+" • OBD-II: "+obdState,color=GtSteel,fontSize=10.sp,lineHeight=12.sp)
+            Text("Diagnosi non verificata",color=GtAmber,fontSize=16.sp,lineHeight=19.sp)
+            Text("CAN-BUS: "+canState+" • OBD-II: "+obdState,color=GtSteel,fontSize=14.sp,lineHeight=18.sp)
         }
         GtGlyph("chevron",GtSteel,Modifier.size(20.dp))
     }
@@ -191,15 +191,15 @@ private fun fitGtText(measurer:TextMeasurer,widthPx:Int,preferred:Float,minimum:
         fun readingText(size:Float)=buildAnnotatedString {
             withStyle(SpanStyle(fontWeight=FontWeight.Bold,fontSize=size.sp)) { append(reading) }
             append(" ")
-            withStyle(SpanStyle(fontWeight=FontWeight.Normal,fontSize=(size*.64f).coerceAtLeast(5f).sp,color=GtSteel)) { append(tile.unit) }
+            withStyle(SpanStyle(fontWeight=FontWeight.Normal,fontSize=(size*.64f).coerceAtLeast(12f).sp,color=GtSteel)) { append(tile.unit) }
         }
-        val titleSize=fitGtText(measurer,widthPx,minOf(14f,usableHeight*.32f),5f,::label)
-        val valueSize=fitGtText(measurer,widthPx,minOf(24f,usableHeight*(if(fuel).42f else .50f)),6f,::readingText)
+        val titleSize=fitGtText(measurer,widthPx,minOf(18f,usableHeight*.32f),12f,::label)
+        val valueSize=fitGtText(measurer,widthPx,minOf(30f,usableHeight*(if(fuel).42f else .50f)),14f,::readingText)
         Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             Art(art,tile.icon,Modifier.size(iconSize.dp))
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(1.dp)) {
                 Text(label(titleSize),color=GtWhite,style=TextStyle(letterSpacing=0.sp,lineHeight=(titleSize*1.12f).sp),
-                    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
+                    maxLines=2,softWrap=true,overflow=TextOverflow.Ellipsis)
                 Text(readingText(valueSize),color=if(m!=null)GtWhite else GtSteel,style=TextStyle(letterSpacing=0.sp,lineHeight=(valueSize*1.12f).sp),
                     maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
                 if(fuel) {
@@ -253,10 +253,10 @@ private fun fitGtText(measurer:TextMeasurer,widthPx:Int,preferred:Float,minimum:
             }
         }
         Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.offset(y=(gaugeWidth*(if(temp).08f else .06f)).dp)) {
-            Text(measure(m),fontSize=(gaugeWidth*.18f).coerceIn(9f,23f).sp,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,color=GtWhite,maxLines=1)
-            Text(if(temp)"°C" else "RPM",color=GtSteel,fontSize=(gaugeWidth*.085f).coerceIn(6f,11f).sp)
+            Text(measure(m),fontSize=(gaugeWidth*.18f).coerceIn(14f,30f).sp,fontWeight=FontWeight.Black,fontStyle=FontStyle.Italic,color=GtWhite,maxLines=1)
+            Text(if(temp)"°C" else "RPM",color=GtSteel,fontSize=(gaugeWidth*.085f).coerceIn(12f,16f).sp)
         }
-        if(!temp)Text("×1000",Modifier.align(Alignment.BottomCenter).padding(bottom=(gaugeWidth*.09f).dp),color=GtSteel,fontSize=(gaugeWidth*.07f).coerceIn(5f,9f).sp)
+        if(!temp)Text("×1000",Modifier.align(Alignment.BottomCenter).padding(bottom=(gaugeWidth*.09f).dp),color=GtSteel,fontSize=(gaugeWidth*.07f).coerceIn(12f,14f).sp)
     }
 }
 @Composable internal fun GtDock(page:Int,onPage:(Int)->Unit) {
@@ -268,7 +268,7 @@ private fun fitGtText(measurer:TextMeasurer,widthPx:Int,preferred:Float,minimum:
                 val selected=id==active
                 Column(Modifier.weight(1f).heightIn(min=63.dp).then(if(selected)Modifier.gtPanel(11,true) else Modifier).clickable(role=Role.Tab){onPage(id)}.padding(horizontal=2.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp)) {
                     GtGlyph(glyph,if(selected)GtWhite else GtSteel,Modifier.size(26.dp))
-                    Text(title,color=GtWhite,fontSize=10.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,maxLines=2)
+                    Text(title,color=GtWhite,fontSize=14.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,maxLines=2)
                 }
             }
         }
@@ -300,15 +300,15 @@ private fun fitGtText(measurer:TextMeasurer,widthPx:Int,preferred:Float,minimum:
 @Composable internal fun GtGraphs(history:Map<String,List<Measurement>>) {
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Grafici",fontSize=24.sp,color=GtWhite,fontWeight=FontWeight.Bold)
-        Text("Campioni reali acquisiti durante questa apertura dell'app; non è un monitoraggio continuo.",color=GtSteel,fontSize=12.sp)
+        Text("Campioni reali acquisiti durante questa apertura dell'app; non è un monitoraggio continuo.",color=GtSteel,fontSize=16.sp)
         if(history.isEmpty())Text("Nessun campione acquisito. Esegui una lettura dalle sorgenti.",Modifier.fillMaxWidth().gtPanel().padding(12.dp),color=GtAmber)
         history.toSortedMap().forEach{(key,raw)->
             val samples=raw.filter{it.quality==Quality.REAL&&it.value?.isFinite()==true&&it.timestampMs!=null}.sortedBy{it.timestampMs}
             if(samples.isNotEmpty()){
                 Column(Modifier.fillMaxWidth().gtPanel().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
                     Text(key,color=GtWhite,fontWeight=FontWeight.Bold)
-                    Text("${samples.size} campioni • ultimo: ${measure(samples.last(),1)} ${samples.last().unit}",color=GtSteel,fontSize=12.sp)
-                    if(samples.size<2)Text("Servono almeno due letture per il grafico.",color=GtAmber,fontSize=12.sp)
+                    Text("${samples.size} campioni • ultimo: ${measure(samples.last(),1)} ${samples.last().unit}",color=GtSteel,fontSize=16.sp)
+                    if(samples.size<2)Text("Servono almeno due letture per il grafico.",color=GtAmber,fontSize=16.sp)
                     else Canvas(Modifier.fillMaxWidth().height(100.dp)){
                         val min=samples.minOf{it.value!!};val max=samples.maxOf{it.value!!};val span=(max-min).coerceAtLeast(.001)
                         val t0=samples.first().timestampMs!!;val ts=(samples.last().timestampMs!!-t0).coerceAtLeast(1)
