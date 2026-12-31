@@ -1,4 +1,6 @@
 # Global door indication: gated architecture (0.2.7 design, NOT active)
+
+**31/12/2026 ownership clarification (master plan supersedes earlier rendering proposal):** DriveCAN supplies authenticated normalized observations only. DriveHome owns the single original Archimede graphical popup both inside Home and above other compatible apps; no DriveCAN popup, notification channel, duplicated acquisition or OEM visual asset. Keep the OEM fallback temporarily, unchanged, until authorized validation and safe, reversible replacement. The 0.2.7 design below is historical where it assigned notification ownership differently. All freshness and camera/security gates remain mandatory; if an authorized safe presentation method is unavailable, the global popup remains disabled.
  
 ## Ownership and lifecycle
 DriveCAN remains the only acquisition and normalization authority. Never create a second CAN connection or move acquisition into DriveHome. Keep AIDL v2, package/certificates and existing signature unchanged. DriveHome renders authenticated snapshots only while visible, does not own acquisition. The 3500 ms IPC watchdog is independent of vehicle observations; never renew observation timestamps through polling or IPC.

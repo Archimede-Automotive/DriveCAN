@@ -3,6 +3,7 @@ package com.archimede.drivecan
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +28,18 @@ class ObdSession(private val context: Context) {
     fun paired(): List<BluetoothDevice> = try { adapter?.bondedDevices?.sortedBy { it.name ?: it.address } ?: emptyList() } catch (_: SecurityException) { emptyList() }
 
     @SuppressLint("MissingPermission")
-    suspend fun connect(device: BluetoothDevice, report: (String) -> Unit, onValue: (Measurement) -> Unit) = withContext(Dispatchers.IO) {
+    internal fun kind(device: BluetoothDevice, verified: Boolean): AdapterKind = try {
+        val major = device.bluetoothClass?.majorDeviceClass
+        val generic = major == BluetoothClass.Device.Major.PHONE ||
+            major == BluetoothClass.Device.Major.COMPUTER || major == BluetoothClass.Device.Major.AUDIO_VIDEO
+        classifyAdapter(generic, device.uuids?.any { it.uuid == SPP } == true, verified)
+    } catch (_: SecurityException) { AdapterKind.GENERIC }
+
+    @SuppressLint("MissingPermission")
+    suspend fun connect(device: BluetoothDevice, report: (String) -> Unit, onValue: (Measurement) -> Unit,
+                        onVerified: () -> Unit = {}) = withContext(Dispatchers.IO) {
         disconnect()
+        if (!kind(device, false).selectable) { report("Dispositivo Bluetooth generico: nessuna prova eseguita"); return@withContext }
         try {
             val s = device.createRfcommSocketToServiceRecord(SPP)
             socket = s
@@ -36,9 +47,12 @@ class ObdSession(private val context: Context) {
             input = s.inputStream; output = s.outputStream
             report("SPP connesso. Verifica adattatore…")
             // AT commands configure the ELM-style adapter, not vehicle ECUs.
-            command("ATZ"); command("ATE0"); command("ATL0"); command("ATS0"); command("ATH0"); command("ATSP0")
-            val identity = command("ATI").take(72).replace(Regex("[^A-Za-z0-9 ._/-]"), "")
-            report("Adattatore: $identity")
+            command("ATZ"); command("ATE0")
+            if (!isElmStyleIdentity(command("ATI"))) {
+                report("Identità ELM/STN non verificata: nessuna richiesta OBD"); return@withContext
+            }
+            report("Risposta AT compatibile; verifica OBD standard…")
+            command("ATL0"); command("ATS0"); command("ATH0"); command("ATSP0")
             // Only a fixed capability discovery path; no manufacturer-specific probes.
             val blocks = mutableMapOf<Int, Int>()
             for (base in listOf(0x00, 0x20, 0x40)) {
@@ -47,6 +61,10 @@ class ObdSession(private val context: Context) {
                 if (raw.size != 4) break
                 blocks[base] = (raw[0] shl 24) or (raw[1] shl 16) or (raw[2] shl 8) or raw[3]
             }
+            if (0x00 !in blocks) {
+                report("Adattatore non verificato: nessuna risposta OBD completa"); return@withContext
+            }
+            onVerified()
             report("Supporto OBD standard rilevato: " + ObdProtocol.supported.count { ObdProtocol.hasSupport(it.code, blocks) } + " parametri")
             for (pid in ObdProtocol.supported) {
                 if (!ObdProtocol.hasSupport(pid.code, blocks)) continue

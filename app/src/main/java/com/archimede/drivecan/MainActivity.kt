@@ -15,7 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -45,20 +45,23 @@ class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     private lateinit var obd: ObdSession
+    private lateinit var passive: PassiveDoorReceiver
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         obd = ObdSession(this)
+        passive = PassiveDoorReceiver(this)
         allowed = Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         setContent { Dashboard() }
     }
-    override fun onDestroy() { obd.disconnect(); super.onDestroy() }
+    override fun onPause() { passive.stop(); super.onPause() }
+    override fun onDestroy() { passive.stop(); obd.disconnect(); super.onDestroy() }
 
     @SuppressLint("MissingPermission")
     @Composable private fun Dashboard() {
         var page by remember { mutableIntStateOf(0) }
         val art = rememberGtArt()
         var history by remember { mutableStateOf<Map<String,List<Measurement>>>(emptyMap()) }
-        var state by remember { mutableStateOf("Assente") }
+        var state by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
         var enabled by remember { mutableStateOf(true) }
         val nwdDoorProvider = remember { NwdG5DoorProvider() }
@@ -68,30 +71,34 @@ class MainActivity : ComponentActivity() {
         }
         var preferCan by remember { mutableStateOf(true) }
         var selected by remember { mutableStateOf<BluetoothDevice?>(null) }
+        var verifiedDevices by remember { mutableStateOf<Set<BluetoothDevice>>(emptySet()) }
+        DisposableEffect(page) { onDispose { if (page == 3) passive.stop() } }
         var refresh by remember { mutableIntStateOf(0) }
         var samples by remember { mutableStateOf<Map<Pair<String,Origin>,Measurement>>(emptyMap()) }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        var elapsed by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
         val scope = rememberCoroutineScope()
         val devices = remember(allowed, refresh) { if (allowed) obd.paired() else emptyList() }
-        LaunchedEffect(Unit) { while(true) { now=System.currentTimeMillis(); delay(1000) } }
+        val candidates = remember(devices, verifiedDevices) { devices.associateWith { obd.kind(it, it in verifiedDevices) } }
+        LaunchedEffect(candidates, enabled) { if (!enabled || selected?.let { candidates[it]?.selectable } != true) selected = null }
+        LaunchedEffect(Unit) { while(true) { now=System.currentTimeMillis(); elapsed=android.os.SystemClock.elapsedRealtime(); delay(1000) } }
         val valid = samples.values.groupBy { it.key }.mapValues { Fusion.choose(it.value,now,preferCan) }
-        val elapsed = android.os.SystemClock.elapsedRealtime()
         val doorSnapshot = nwdDoorProvider.snapshot(elapsed)
         val externalDoors = externalDoorProvider.snapshot(elapsed)
         val canState = if (doorSnapshot.connection == DoorConnection.DISABLED)
             "Disattivato • accesso OEM non validato" else "Non verificato"
-        val obdState = if (!enabled) "Disattivato" else if (busy) "Verifica in corso" else if (samples.isNotEmpty()) "Sessione chiusa" else "Assente"
+        val obdState = if (!enabled) "Disattivato" else if (busy) "Verifica in corso" else if (samples.isNotEmpty()) "Sessione chiusa" else "Non collegato"
         val exportReport = {
             val report = "DriveCAN "+BuildConfig.VERSION_NAME+"\nCAN NWD G5: "+canState+"\nOBD: "+obdState+"\n"+valid.entries.joinToString("\n"){it.key+": "+(it.value?.let{m->"${m.value} ${m.unit} (${m.origin})"}?:"non disponibile")}
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Esporta report"))
         }
         DriveCanTheme {
             Column(Modifier.fillMaxSize().background(Night).statusBarsPadding().navigationBarsPadding()) {
-                val detailScroll=rememberScrollState()
+                val detailScroll=remember(page) { ScrollState(0) }
                 val body=Modifier.weight(1f).fillMaxWidth()
                 // Only detail pages scroll; the dashboard occupies the viewport above the dock.
                 Column(body.then(if(page==0) Modifier else Modifier.verticalScroll(detailScroll)).padding(horizontal=8.dp, vertical=4.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    GtHeader(art, onSettings={page=5})
+                    GtHeader(art, settingsSelected=page==5, onSettings={page=5})
                     if(page==0) {
                         GtDashboard(art, valid, canState, obdState, onStatus={page=3}, onTile={page=2}, modifier=Modifier.weight(1f))
                     } else if(page==1) {
@@ -120,23 +127,28 @@ class MainActivity : ComponentActivity() {
                         Panel {
                             Text("▱  OBD-II",fontSize=24.sp,fontWeight=FontWeight.Bold)
                             Text(obdState,color=Steel)
-                            Text(state,color=Steel,fontSize=16.sp)
+                            state?.takeUnless { it == obdState }?.let { Text(it,color=Steel,fontSize=16.sp) }
                             if(enabled) {
                                 if(!allowed) Button(onClick={permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}) { Text("Autorizza Bluetooth") }
                                 else {
-                                    OutlinedButton(onClick={refresh++},enabled=!busy) { Text("Aggiorna adattatori") }
+                                    OutlinedButton(onClick={refresh++},enabled=!busy) { Text("Aggiorna dispositivi associati") }
+                                    Text("Nessuna connessione automatica. Seleziona soltanto il tuo adattatore OBD.",color=Steel,fontSize=16.sp)
                                     devices.forEach { d ->
-                                        Row(Modifier.fillMaxWidth().clickable(enabled=!busy){selected=d},verticalAlignment=Alignment.CenterVertically) {
-                                            RadioButton(selected=selected==d,onClick={selected=d},enabled=!busy)
-                                            Text(d.name?:"Dispositivo Bluetooth",fontSize=18.sp,modifier=Modifier.weight(1f))
+                                        val kind = candidates.getValue(d)
+                                        Row(Modifier.fillMaxWidth().then(if(kind.selectable) Modifier.clickable(enabled=!busy){selected=d} else Modifier).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                                            if (kind.selectable) RadioButton(selected=selected==d,onClick={selected=d},enabled=!busy)
+                                            Column(Modifier.weight(1f)) {
+                                                Text(d.name?:"Dispositivo Bluetooth",fontSize=18.sp)
+                                                Text(kind.label,color=if(kind==AdapterKind.VERIFIED) Green else Steel,fontSize=16.sp)
+                                            }
                                         }
                                     }
-                                    Button(enabled=selected!=null&&!busy,onClick={
+                                    Button(enabled=selected?.let { candidates[it]?.selectable }==true&&!busy,onClick={
                                         val device=selected
-                                        if(device!=null) {
+                                        if(device!=null && candidates[device]?.selectable==true) {
                                             busy=true; state="Connessione…"; samples=emptyMap()
                                             scope.launch {
-                                                try { obd.connect(device,{msg->scope.launch { state=msg }},{m->scope.launch { samples=samples+((m.key to m.origin) to m); history=history+(m.key to ((history[m.key].orEmpty()+m).takeLast(60))) }}) }
+                                                try { obd.connect(device,{msg->scope.launch { state=msg }},{m->scope.launch { samples=samples+((m.key to m.origin) to m); history=history+(m.key to ((history[m.key].orEmpty()+m).takeLast(60))) }}, { scope.launch { verifiedDevices=verifiedDevices+device } }) }
                                                 finally { busy=false }
                                             }
                                         }
@@ -159,13 +171,15 @@ class MainActivity : ComponentActivity() {
                             Text("Diagnostica",fontSize=24.sp,fontWeight=FontWeight.Bold)
                             Text("CAN-BUS NWD G5: "+canState,color=Amber)
                             Text("OBD-II: "+obdState)
-                            Text(state,color=Steel)
+                            state?.takeUnless { it == obdState }?.let { Text(it,color=Steel) }
                             Text("Campioni ricevuti: "+samples.size)
                             Text("DTC e centraline Ford: non ancora verificati",color=Steel)
                             OutlinedButton(onClick={page=1}) { Text("Sorgenti dati • CAN-BUS / OBD-II") }
                             OutlinedButton(onClick={page=4}) { Text("Profilo veicolo") }
                             OutlinedButton(onClick=exportReport) { Text("Esporta report") }
                         }
+                        Panel { DoorIpcDiagnosticPanel(elapsed) }
+                        Panel { PassiveDoorDiagnosticPanel(passive, elapsed) }
                     } else if(page==4) {
                         Panel {
                             Text("Ford Fiesta",fontSize=26.sp,fontWeight=FontWeight.Bold)
@@ -187,12 +201,9 @@ class MainActivity : ComponentActivity() {
                         Panel {
                             Text("Impostazioni",fontSize=24.sp,fontWeight=FontWeight.Bold)
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("CAN-BUS NWD G5 sperimentale",Modifier.weight(1f)); Switch(checked=false,onCheckedChange=null,enabled=false) }
-                            Row(verticalAlignment=Alignment.CenterVertically) { Text("OBD-II facoltativo",Modifier.weight(1f)); Switch(checked=enabled,enabled=!busy,onCheckedChange={enabled=it;if(!it){obd.disconnect();samples=emptyMap();state="Disattivato"}}) }
+                            Row(verticalAlignment=Alignment.CenterVertically) { Text("OBD-II facoltativo",Modifier.weight(1f)); Switch(checked=enabled,enabled=!busy,onCheckedChange={enabled=it;if(!it){obd.disconnect();samples=emptyMap();state=null}}) }
                             Row(verticalAlignment=Alignment.CenterVertically) { Text("Preferisci CAN-BUS",Modifier.weight(1f)); Switch(checked=preferCan,onCheckedChange={preferCan=it}) }
                             Text("Solo lettura • Offline • v"+BuildConfig.VERSION_NAME,color=Steel)
-                            OutlinedButton(onClick={page=1}) { Text("Sorgenti e adattatori") }
-                            OutlinedButton(onClick={page=4}) { Text("Profilo veicolo") }
-                            OutlinedButton(onClick=exportReport) { Text("Esporta report") }
                             Text("Il provider NWD G5 resta disabilitato fino alla verifica di accesso OEM autorizzato.",color=Amber)
                         }
                     }

@@ -29,6 +29,8 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -88,14 +90,14 @@ private fun Modifier.gtPanel(radius:Int=12,selected:Boolean=false,accent:Color=G
         }
         .border(1.dp,Brush.linearGradient(listOf(Color(0xFFD8D8DB),Color(0xFF515157),accent)),shape)
 }
-@Composable internal fun GtHeader(art:GtArt,onSettings:()->Unit) {
+@Composable internal fun GtHeader(art:GtArt,settingsSelected:Boolean,onSettings:()->Unit) {
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).gtPanel(14).padding(horizontal=7.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
             Art(art,"title",Modifier.weight(1.05f).height(32.dp))
             Box(Modifier.padding(horizontal=5.dp).width(1.dp).height(25.dp).background(GtSteel.copy(alpha=.45f)))
             Text("Dati veicolo • OBD / CAN",Modifier.weight(1f),fontSize=16.sp,color=GtWhite,maxLines=2)
-            Box(Modifier.size(48.dp).clickable(role=Role.Button,onClick=onSettings),contentAlignment=Alignment.Center) {
-                GtGlyph("gear",GtSteel,Modifier.size(26.dp))
+            Box(Modifier.size(48.dp).semantics { contentDescription = "Impostazioni" }.clickable(role=Role.Button,onClick=onSettings),contentAlignment=Alignment.Center) {
+                GtGlyph("gear",if(settingsSelected) GtRed else GtSteel,Modifier.size(28.dp))
             }
         }
     }
@@ -261,7 +263,7 @@ private fun fitGtText(measurer:TextMeasurer,widthPx:Int,preferred:Float,minimum:
 }
 @Composable internal fun GtDock(page:Int,onPage:(Int)->Unit) {
     val entries=listOf(Triple(0,"Dashboard","gauge"),Triple(2,"Dati live","list"),Triple(3,"Diagnosi","engine"),Triple(6,"Errori (DTC)","doc"),Triple(7,"Grafici","chart"))
-    val active=if(page==1||page==4||page==5)3 else page
+    val active=if(page==1||page==4)3 else page
     Column(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().gtPanel(18).padding(4.dp),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
             entries.forEach{(id,title,glyph)->
@@ -292,7 +294,17 @@ private fun fitGtText(measurer:TextMeasurer,widthPx:Int,preferred:Float,minimum:
             "engine"->{outline(listOf(.1f to .38f,.25f to .38f,.35f to .23f,.65f to .23f,.76f to .35f,.86f to .35f,.86f to .73f,.70f to .73f,.61f to .83f,.34f to .83f,.22f to .68f,.1f to .68f),true);line(.03f,.42f,.03f,.64f);line(.43f,.11f,.62f,.11f);line(.95f,.42f,.95f,.66f)}
             "doc"->{outline(listOf(.23f to .10f,.62f to .10f,.78f to .28f,.78f to .90f,.23f to .90f),true);line(.35f,.40f,.65f,.40f);line(.35f,.55f,.65f,.55f);line(.35f,.70f,.57f,.70f)}
             "chart"->{line(.14f,.10f,.14f,.86f);line(.14f,.86f,.91f,.86f);outline(listOf(.22f to .67f,.44f to .43f,.59f to .55f,.85f to .25f));line(.70f,.25f,.85f,.25f);line(.85f,.25f,.85f,.40f)}
-            "gear"->{drawCircle(color,w*.25f,p(.5f,.5f),style=Stroke(stroke));drawCircle(color,w*.11f,p(.5f,.5f),style=Stroke(stroke));repeat(8){val a=it*Math.PI/4;drawLine(color,p(.5f+.27f*cos(a).toFloat(),.5f+.27f*sin(a).toFloat()),p(.5f+.42f*cos(a).toFloat(),.5f+.42f*sin(a).toFloat()),stroke,StrokeCap.Round)}}
+            "gear"->{
+                val teeth=(0 until 8).flatMap { tooth ->
+                    listOf(-.32, -.18, .18, .32).mapIndexed { i, offset ->
+                        val a=(tooth+offset)*Math.PI/4
+                        val r=if(i==1||i==2) .43f else .32f
+                        (.5f+r*cos(a).toFloat()) to (.5f+r*sin(a).toFloat())
+                    }
+                }
+                outline(teeth,true)
+                drawCircle(color,w*.13f,p(.5f,.5f),style=Stroke(stroke))
+            }
             else->{line(.32f,.18f,.68f,.50f);line(.68f,.50f,.32f,.82f)}
         }
     }
