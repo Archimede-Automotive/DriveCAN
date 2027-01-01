@@ -46,15 +46,17 @@ class MainActivity : ComponentActivity() {
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     private lateinit var obd: ObdSession
     private lateinit var passive: PassiveDoorReceiver
+    private lateinit var sdkDiagnostic: DoorSdkDiagnostic
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         obd = ObdSession(this)
         passive = PassiveDoorReceiver(this)
+        sdkDiagnostic = DoorSdkDiagnostic(this)
         allowed = Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         setContent { Dashboard() }
     }
-    override fun onPause() { passive.stop(); super.onPause() }
-    override fun onDestroy() { passive.stop(); obd.disconnect(); super.onDestroy() }
+    override fun onPause() { passive.stop(); sdkDiagnostic.stop(); super.onPause() }
+    override fun onDestroy() { passive.stop(); sdkDiagnostic.stop(); obd.disconnect(); super.onDestroy() }
 
     @SuppressLint("MissingPermission")
     @Composable private fun Dashboard() {
@@ -72,7 +74,7 @@ class MainActivity : ComponentActivity() {
         var preferCan by remember { mutableStateOf(true) }
         var selected by remember { mutableStateOf<BluetoothDevice?>(null) }
         var verifiedDevices by remember { mutableStateOf<Set<BluetoothDevice>>(emptySet()) }
-        DisposableEffect(page) { onDispose { if (page == 3) passive.stop() } }
+        DisposableEffect(page) { onDispose { if (page == 3) { passive.stop(); sdkDiagnostic.stop() } } }
         var refresh by remember { mutableIntStateOf(0) }
         var samples by remember { mutableStateOf<Map<Pair<String,Origin>,Measurement>>(emptyMap()) }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -179,7 +181,8 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick=exportReport) { Text("Esporta report") }
                         }
                         Panel { DoorIpcDiagnosticPanel(elapsed) }
-                        Panel { PassiveDoorDiagnosticPanel(passive, elapsed) }
+                        Panel { PassiveDoorDiagnosticPanel(passive, elapsed, sdkDiagnostic.active) }
+                        Panel { SdkDoorDiagnosticPanel(sdkDiagnostic, elapsed, passive.active) }
                     } else if(page==4) {
                         Panel {
                             Text("Ford Fiesta",fontSize=26.sp,fontWeight=FontWeight.Bold)

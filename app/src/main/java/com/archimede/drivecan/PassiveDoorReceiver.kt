@@ -32,12 +32,15 @@ internal class PassiveDoorReceiver(private val context: Context) {
     fun start(action: String, extra: String) {
         if (active || !validPassiveEndpoint(action, extra)) return
         stats = PassiveDoorStats()
-        val end = SystemClock.elapsedRealtime() + 90_000L
+        val end = SystemClock.elapsedRealtime() + DOOR_PROBE_DURATION_MS
         val candidate = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val now = SystemClock.elapsedRealtime()
-                if (!active || receiver !== this || now >= end ||
-                    intent.action != action || isInitialStickyBroadcast) return
+                if (!active || receiver !== this || now >= end) return
+                if (intent.action != action || isInitialStickyBroadcast) {
+                    stats = stats.observe(PassiveDoorShape.IGNORED, now, false)
+                    return
+                }
                 val bytes = runCatching { intent.getByteArrayExtra(extra) }.getOrNull()
                 val senderAvailable = if (Build.VERSION.SDK_INT >= 34)
                     runCatching { sentFromUid >= 0 && !sentFromPackage.isNullOrBlank() }.getOrDefault(false)
@@ -52,10 +55,10 @@ internal class PassiveDoorReceiver(private val context: Context) {
             receiver = candidate
             active = true
             message = "Ascolto diagnostico (massimo 90 secondi)"
-            handler.postDelayed(timeout, 90_000L)
+            if (!handler.postDelayed(timeout, (end - SystemClock.elapsedRealtime()).coerceAtLeast(0L)))
+                stop("Timeout non disponibile")
         } catch (_: Exception) {
-            receiver = null
-            active = false
+            stop("Registrazione non disponibile")
             message = "Registrazione non disponibile"
         }
     }
