@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import com.nwd.can.sdk.outer.adil.ICanRemote4OuterFeature
+import com.nwd.can.sdk.outer.adil.ICanRemoteModelCallback
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
