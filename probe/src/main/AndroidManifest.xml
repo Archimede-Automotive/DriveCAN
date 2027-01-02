@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Package visibility only, to bind by explicit component; no uses-permission
+         of any kind is required or declared (read-only diagnostic, no CAN write,
+         no OEM credential). -->
+    <queries>
+        <package android:name="com.nwd.can.setting" />
+    </queries>
+
+    <application
+        android:label="DriveCAN Probe"
+        android:allowBackup="false"
+        android:icon="@android:drawable/ic_menu_info_details">
+
+        <activity
+            android:name=".ProbeActivity"
+            android:exported="true"
+            android:label="DriveCAN Probe">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

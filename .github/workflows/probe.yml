@@ -1,0 +1,93 @@
+name: DriveCAN Probe (diagnostic, isolated)
+on:
+  push:
+    branches: [feature/nwd-can-sdk-probe]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish signed experimental probe APK
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: drivecan-probe-build-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Unit tests, lint, compile release (probe module only)
+        run: gradle :probe:testDebugUnitTest :probe:lintDebug :probe:assembleRelease --no-daemon --stacktrace
+      - name: Verify probe has zero declared permissions
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions probe/build/outputs/apk/release/probe-release-unsigned.apk > "$RUNNER_TEMP/probe-permissions.txt"
+          python3 scripts/check_permissions.py "$RUNNER_TEMP/probe-permissions.txt"
+      - name: Check if this exact probe build was already published
+        id: check
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' probe/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag="probe-v$version-${GITHUB_SHA::7}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign with DriveCAN's own (non-OEM) permanent certificate
+        if: steps.check.outputs.exists == 'false'
+        env:
+          KEYSTORE_B64: ${{ secrets.DRIVECAN_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DRIVECAN_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DRIVECAN_KEY_PASSWORD }}
+          KEY_ALIAS: drivecan
+          EXPECTED_CERT: ${{ vars.DRIVECAN_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          set +x
+          : "${KEYSTORE_B64:?Missing signing key}"
+          : "${STORE_PASSWORD:?Missing store password}"
+          : "${KEY_PASSWORD:?Missing key password}"
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid cert pin"; exit 1; }
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/drivecan.p12"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/drivecan.p12"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -f -p 4 probe/build/outputs/apk/release/probe-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/drivecan.p12" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "DriveCANProbe-${{ steps.check.outputs.version }}-experimental.apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "DriveCANProbe-${{ steps.check.outputs.version }}-experimental.apk" > "$RUNNER_TEMP/signature.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/signature.txt" >/dev/null
+          sha256sum "DriveCANProbe-${{ steps.check.outputs.version }}-experimental.apk" > "DriveCANProbe-${{ steps.check.outputs.version }}-experimental.apk.sha256"
+      - name: Publish experimental prerelease (no merge to main required)
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.check.outputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "::error::Tag exists; refusing overwrite"; exit 1; fi
+          gh release create "$tag" "DriveCANProbe-${{ steps.check.outputs.version }}-experimental.apk" "DriveCANProbe-${{ steps.check.outputs.version }}-experimental.apk.sha256" --target "$GITHUB_SHA" --title "DriveCAN Probe ${{ steps.check.outputs.version }} — EXPERIMENTAL diagnostic, read-only" --notes "Client diagnostico isolato (applicationId com.archimede.drivecan.probe, installabile in parallelo a DriveCAN) per com.nwd.can.setting/CanService. Sola lettura: registra addCarInfoCallBack/addDoorCallBack/addCanDataCallBack, nessuna chiamata a initSdkCfg/sendCanData/sendAmpData/doCheckSumAndWriteData2Uart4CanBox. Vedi docs/NWD_CAN_BINDER_CONTRACT.md per il contratto Binder verificato da bytecode. Non installa/modifica nulla di DriveCAN 0.2.9, IPC v2, fallback OEM o CanAllInOne. Sperimentale: nessuna autorizzazione OEM confermata, nessun collaudo fisico ancora eseguito." --prerelease
